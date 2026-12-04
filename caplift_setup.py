@@ -86,7 +86,10 @@ def ensure_caplift():
     if CAPLIFT_EXE.exists():
         return str(CAPLIFT_EXE)
     print(f"[caplift] not found at {CAPLIFT_EXE} - downloading latest release...")
-    rel = json.loads(http_get(RELEASE_API, as_bytes=False))
+    try:
+        rel = json.loads(http_get(RELEASE_API, as_bytes=False))
+    except (urllib.error.URLError, json.JSONDecodeError, OSError) as e:
+        raise SystemExit(f"ERROR: could not fetch caplift release info: {e}")
     tag = rel.get("tag_name", "?")
     asset = None
     for a in rel.get("assets", []):
@@ -99,8 +102,15 @@ def ensure_caplift():
     tmp = Path(tempfile.mkdtemp(prefix="caplift-dl-"))
     try:
         zpath = tmp / asset["name"]
-        zpath.write_bytes(http_get(asset["browser_download_url"]))
-        with zipfile.ZipFile(zpath) as zf:
+        try:
+            zpath.write_bytes(http_get(asset["browser_download_url"]))
+        except (urllib.error.URLError, OSError) as e:
+            raise SystemExit(f"ERROR: could not download caplift release: {e}")
+        try:
+            zf = zipfile.ZipFile(zpath)
+        except zipfile.BadZipFile:
+            raise SystemExit(f"ERROR: downloaded caplift zip is corrupt: {asset['name']}")
+        with zf:
             inner = [n for n in zf.namelist() if n.lower().endswith("lmstudio-caplift.exe")]
             if not inner:
                 raise SystemExit("ERROR: caplift zip has no lmstudio-caplift.exe")
@@ -150,7 +160,10 @@ def caplift_json(caplift, lms, *extra):
         raise SystemExit("ERROR: caplift list timed out")
     if out.returncode != 0:
         raise SystemExit(f"ERROR: caplift list failed:\n{out.stderr or out.stdout}")
-    return json.loads(out.stdout)
+    try:
+        return json.loads(out.stdout)
+    except json.JSONDecodeError as e:
+        raise SystemExit(f"ERROR: caplift returned unparseable JSON: {e}\n{out.stdout[:300]}")
 
 
 def family_candidates(models, fam):
@@ -171,7 +184,7 @@ def verify_wrapper(model_key):
         if not myaml.exists():
             print(f"[verify] WARNING: {myaml} missing")
             return
-        text = myaml.read_text(encoding="utf-8")
+        text = myaml.read_text(encoding="utf-8-sig", errors="replace")
         n_cf = len(re.findall(r"^customFields:", text, re.M))
         wrapped_base = [b for b in re.findall(r"^\s*key:\s*(\S+)", text, re.M) if b.startswith("ponzles/")]
         print(f"[verify] wrapper: {w.get('wrapperModelId', '?')} | customFields blocks: {n_cf}")
