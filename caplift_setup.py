@@ -51,7 +51,7 @@ FAMILIES = {
 
 
 def http_get(url, token=None, as_bytes=True):
-    req = urllib.request.Request(url)
+    req = urllib.request.Request(url, headers={"User-Agent": "qwen-templates-installer"})
     if token:
         req.add_header("Authorization", f"Bearer {token}")
     with urllib.request.urlopen(req, timeout=60) as resp:
@@ -63,10 +63,14 @@ def load_token(args):
     if os.environ.get("HF_TOKEN"):
         return os.environ["HF_TOKEN"]
     if args.env_file:
-        for line in open(args.env_file, encoding="utf-8"):
-            m = re.match(r"\s*HF_TOKEN\s*=\s*(.+?)\s*$", line)
-            if m:
-                return m.group(1).strip().strip('"').strip("'")
+        try:
+            with open(args.env_file, encoding="utf-8-sig") as fh:
+                for line in fh:
+                    m = re.match(r"\s*HF_TOKEN\s*=\s*(.+?)\s*$", line)
+                    if m:
+                        return m.group(1).strip().strip('"').strip("'")
+        except FileNotFoundError:
+            raise SystemExit(f"ERROR: --env-file not found: {args.env_file}")
     return None
 
 
@@ -87,7 +91,7 @@ def ensure_caplift():
     asset = None
     for a in rel.get("assets", []):
         n = a.get("name", "")
-        if n.lower().endswith(".zip") and ("win" in n.lower() or "x86_64" in n.lower()):
+        if n.lower().endswith(".zip") and any(w in n.lower() for w in ("windows", "win64", "win32")):
             asset = a
             break
     if not asset:
@@ -139,7 +143,11 @@ def caplift_json(caplift, lms, *extra):
     cmd = [caplift, "list", "--json", *extra]
     if lms:
         cmd += ["--lms", lms]
-    out = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=120,
+                             encoding="utf-8", errors="replace")
+    except subprocess.TimeoutExpired:
+        raise SystemExit("ERROR: caplift list timed out")
     if out.returncode != 0:
         raise SystemExit(f"ERROR: caplift list failed:\n{out.stderr or out.stdout}")
     return json.loads(out.stdout)
@@ -159,14 +167,16 @@ def verify_wrapper(model_key):
     for w in caplift_json(CAPLIFT_EXE, None).get("wrappedModels", []):
         if w.get("modelKey") != model_key:
             continue
-        myaml = Path(w["targetDir"]) / "model.yaml"
+        myaml = Path(w.get("targetDir", "")) / "model.yaml"
         if not myaml.exists():
             print(f"[verify] WARNING: {myaml} missing")
             return
         text = myaml.read_text(encoding="utf-8")
         n_cf = len(re.findall(r"^customFields:", text, re.M))
         wrapped_base = [b for b in re.findall(r"^\s*key:\s*(\S+)", text, re.M) if b.startswith("ponzles/")]
-        print(f"[verify] wrapper: {w['wrapperModelId']} | customFields blocks: {n_cf}")
+        print(f"[verify] wrapper: {w.get('wrapperModelId', '?')} | customFields blocks: {n_cf}")
+        if n_cf == 0:
+            print(f"[verify] WARNING: no customFields in {myaml} - effort/thinking controls will not appear")
         if n_cf > 1:
             print(f"[verify] WARNING: duplicate customFields in {myaml} - keep only the first block")
             print("[verify]        (LM Studio merges customFields from base + wrapper)")
@@ -209,21 +219,28 @@ def main():
         for k, f in FAMILIES.items():
             print(f"  {k}) {f['label']}")
         while True:
-            c = input("choice [1/2]: ").strip()
+            try:
+                c = input("choice [1/2, q to quit]: ").strip()
+            except (EOFError, OSError):
+                raise SystemExit("ERROR: no input for family menu; use --family 1 or --family 2")
+            if c.lower() == "q":
+                print("nothing done.")
+                return
             if c in FAMILIES:
                 fam = FAMILIES[c]
                 break
         print(f"[family] {fam['label']}")
 
-    if CAPLIFT_EXE.exists():
-        caplift = ensure_caplift()
-        models = caplift_json(caplift, lms, "--available").get("availableModels", [])
-        tracked = caplift_json(caplift, lms).get("wrappedModels", [])
-    else:
+    if args.dry_run and not CAPLIFT_EXE.exists():
+        # dry-run must not download/write anything
         caplift = None
         models = []
         tracked = []
-        print("[note] caplift not installed yet; model listing skipped until install")
+        print("[note] caplift not installed; dry-run skips model listing")
+    else:
+        caplift = ensure_caplift()
+        models = caplift_json(caplift, lms, "--available").get("availableModels", [])
+        tracked = caplift_json(caplift, lms).get("wrappedModels", [])
     cands = family_candidates(models, fam)
 
     target = None
@@ -233,7 +250,7 @@ def main():
             # Already wrapped? (caplift --available hides wrapped models)
             t = next((w for w in tracked if w.get("modelKey") == args.model_key), None)
             if t:
-                target = {"modelKey": t["modelKey"], "displayName": t["wrapperModelId"],
+                target = {"modelKey": t.get("modelKey", ""), "displayName": t.get("wrapperModelId", "?"),
                           "publisher": "(already wrapped)", "path": t.get("targetDir", "")}
             else:
                 raise SystemExit(f"ERROR: --model-key {args.model_key} not among family candidates")
@@ -249,9 +266,9 @@ def main():
                        if fam["arch_re"].search(" ".join(str(w.get(k, "")) for k in
                            ("modelKey", "wrapperModelId", "baseModelId", "targetDir")))]
         for w in wrapped_fam:
-            shown.append({"modelKey": w["modelKey"], "displayName": w["wrapperModelId"],
+            shown.append({"modelKey": w.get("modelKey", ""), "displayName": w.get("wrapperModelId", "?"),
                           "publisher": "(already wrapped)", "path": w.get("targetDir", "")})
-            print(f"  {len(shown)}) {w['wrapperModelId']} (already wrapped - {w['modelKey']})")
+            print(f"  {len(shown)}) {w.get('wrapperModelId', '?')} (already wrapped - {w.get('modelKey', '?')})")
         while True:
             try:
                 c = input("\nWrap which model [number, q to quit]: ").strip()
@@ -286,7 +303,9 @@ def main():
         if e.code in (401, 403):
             print(f"[jinja] WARNING: {jurl} is private (HTTP {e.code}); set HF_TOKEN after publishing")
         else:
-            raise
+            print(f"[jinja] WARNING: download failed (HTTP {e.code}); continuing")
+    except Exception as e:
+        print(f"[jinja] WARNING: download failed ({e}); continuing")
 
     if args.no_wrap or not target:
         print("\n[no-wrap] packs + jinja installed; wrap skipped.")
@@ -301,9 +320,17 @@ def main():
 
     # NOTE: caplift `wrap` has no --lms flag (only `list` does); it finds LM
     # Studio via %USERPROFILE%\.lmstudio by default.
+    # --force-wrap means the user explicitly asked to rebuild: pass --force
+    # straight through instead of prompting.
     cmd = [caplift, "wrap", target["modelKey"], "--base-model-id", fam["hub"]]
+    if args.force_wrap:
+        cmd.append("--force")
     print(f"\n[wrap] running: {' '.join(cmd)}")
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=300,
+                           encoding="utf-8", errors="replace")
+    except subprocess.TimeoutExpired:
+        raise SystemExit("ERROR: caplift wrap timed out")
     print(r.stdout)
     if r.returncode != 0:
         print(r.stderr)
@@ -313,7 +340,7 @@ def main():
         # instead of guessing the wrapper-name convention.
         m = re.search(r"already exists:\s*(.+?)[/\\](?:manifest\.json|model\.yaml)",
                       r.stdout + r.stderr)
-        if m:
+        if m and not args.force_wrap:
             wdir = Path(m.group(1).strip())
             if wdir.is_dir():
                 print(f"[wrap] wrapper dir already on disk: {wdir}")
@@ -326,11 +353,15 @@ def main():
                 if answer == "y":
                     cmd = [caplift, "wrap", target["modelKey"], "--base-model-id", fam["hub"], "--force"]
                     print(f"[wrap] running: {' '.join(cmd)}")
-                    r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+                    try:
+                        r = subprocess.run(cmd, capture_output=True, text=True, timeout=300,
+                                           encoding="utf-8", errors="replace")
+                    except subprocess.TimeoutExpired:
+                        raise SystemExit("ERROR: caplift wrap timed out")
                     print(r.stdout)
                 else:
                     print("[wrap] leaving it untouched; re-run with --force-wrap to rebuild.")
-                    return
+                    raise SystemExit(2)
         if r.returncode != 0:
             answer = "n"
             try:
@@ -338,8 +369,12 @@ def main():
                     answer = input("retry with --force? [y/N]: ").strip().lower()
             except (EOFError, OSError):
                 pass
-            if answer == "y":
-                r = subprocess.run(cmd + ["--force"], capture_output=True, text=True, timeout=300)
+            if answer == "y" and "--force" not in cmd:
+                try:
+                    r = subprocess.run(cmd + ["--force"], capture_output=True, text=True, timeout=300,
+                                       encoding="utf-8", errors="replace")
+                except subprocess.TimeoutExpired:
+                    raise SystemExit("ERROR: caplift wrap timed out")
                 print(r.stdout)
             else:
                 print("[wrap] not retrying with --force (it would replace existing files).")
