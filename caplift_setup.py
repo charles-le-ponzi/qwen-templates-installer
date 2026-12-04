@@ -218,9 +218,11 @@ def main():
     if CAPLIFT_EXE.exists():
         caplift = ensure_caplift()
         models = caplift_json(caplift, lms, "--available").get("availableModels", [])
+        tracked = caplift_json(caplift, lms).get("wrappedModels", [])
     else:
         caplift = None
         models = []
+        tracked = []
         print("[note] caplift not installed yet; model listing skipped until install")
     cands = family_candidates(models, fam)
 
@@ -228,19 +230,39 @@ def main():
     if args.model_key:
         target = next((m for m in cands if m.get("modelKey") == args.model_key), None)
         if not target:
-            raise SystemExit(f"ERROR: --model-key {args.model_key} not among family candidates")
+            # Already wrapped? (caplift --available hides wrapped models)
+            t = next((w for w in tracked if w.get("modelKey") == args.model_key), None)
+            if t:
+                target = {"modelKey": t["modelKey"], "displayName": t["wrapperModelId"],
+                          "publisher": "(already wrapped)", "path": t.get("targetDir", "")}
+            else:
+                raise SystemExit(f"ERROR: --model-key {args.model_key} not among family candidates")
     elif cands:
         print(f"\nFound {len(cands)} matching model(s):")
-        for i, m in enumerate(cands, 1):
+        shown = list(cands)
+        for i, m in enumerate(shown, 1):
             print(f"  {i}) {m.get('displayName')} - {m.get('publisher')} ({m.get('paramsString')})")
             print(f"     {m.get('path')}")
+        # Offer already-wrapped family models too, so re-runs can hit the
+        # "already wrapped - skipping" path instead of a dead end.
+        wrapped_fam = [w for w in tracked
+                       if fam["arch_re"].search(" ".join(str(w.get(k, "")) for k in
+                           ("modelKey", "wrapperModelId", "baseModelId", "targetDir")))]
+        for w in wrapped_fam:
+            shown.append({"modelKey": w["modelKey"], "displayName": w["wrapperModelId"],
+                          "publisher": "(already wrapped)", "path": w.get("targetDir", "")})
+            print(f"  {len(shown)}) {w['wrapperModelId']} (already wrapped - {w['modelKey']})")
         while True:
-            c = input("\nWrap which model [number, q to quit]: ").strip()
+            try:
+                c = input("\nWrap which model [number, q to quit]: ").strip()
+            except (EOFError, OSError):
+                print("\n[menu] no input available (non-interactive); use --model-key or --dry-run.")
+                return
             if c.lower() == "q":
                 print("nothing done.")
                 return
-            if c.isdigit() and 1 <= int(c) <= len(cands):
-                target = cands[int(c) - 1]
+            if c.isdigit() and 1 <= int(c) <= len(shown):
+                target = shown[int(c) - 1]
                 break
 
     print(f"\n[source] {fam['hub']}  ({fam['hf_repo']})")
@@ -277,15 +299,50 @@ def main():
         print("[wrap] (use --force-wrap to rebuild it)")
         return
 
-    cmd = [caplift, "wrap", target["modelKey"], "--base-model-id", fam["hub"], "--lms", lms]
+    # NOTE: caplift `wrap` has no --lms flag (only `list` does); it finds LM
+    # Studio via %USERPROFILE%\.lmstudio by default.
+    cmd = [caplift, "wrap", target["modelKey"], "--base-model-id", fam["hub"]]
     print(f"\n[wrap] running: {' '.join(cmd)}")
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
     print(r.stdout)
     if r.returncode != 0:
         print(r.stderr)
-        if input("retry with --force? [y/N]: ").strip().lower() == "y":
-            r = subprocess.run(cmd + ["--force"], capture_output=True, text=True, timeout=300)
-            print(r.stdout)
+        # Untracked wrapper dir already on disk? Offer --force-wrap rather
+        # than dead-ending (caplift refuses to overwrite existing metadata).
+        # caplift's error names the exact target files - parse the dir from it
+        # instead of guessing the wrapper-name convention.
+        m = re.search(r"already exists:\s*(.+?)[/\\](?:manifest\.json|model\.yaml)",
+                      r.stdout + r.stderr)
+        if m:
+            wdir = Path(m.group(1).strip())
+            if wdir.is_dir():
+                print(f"[wrap] wrapper dir already on disk: {wdir}")
+                answer = "n"
+                try:
+                    if sys.stdin and sys.stdin.isatty():
+                        answer = input("rebuild it with --force-wrap? [y/N]: ").strip().lower()
+                except (EOFError, OSError):
+                    pass
+                if answer == "y":
+                    cmd = [caplift, "wrap", target["modelKey"], "--base-model-id", fam["hub"], "--force"]
+                    print(f"[wrap] running: {' '.join(cmd)}")
+                    r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+                    print(r.stdout)
+                else:
+                    print("[wrap] leaving it untouched; re-run with --force-wrap to rebuild.")
+                    return
+        if r.returncode != 0:
+            answer = "n"
+            try:
+                if sys.stdin and sys.stdin.isatty():
+                    answer = input("retry with --force? [y/N]: ").strip().lower()
+            except (EOFError, OSError):
+                pass
+            if answer == "y":
+                r = subprocess.run(cmd + ["--force"], capture_output=True, text=True, timeout=300)
+                print(r.stdout)
+            else:
+                print("[wrap] not retrying with --force (it would replace existing files).")
         if r.returncode != 0:
             raise SystemExit("ERROR: wrap failed (see output above)")
     verify_wrapper(target["modelKey"])
