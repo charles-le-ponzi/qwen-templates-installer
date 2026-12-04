@@ -48,13 +48,13 @@ Families:
 --no-wrap           install packs + jinja, don't wrap
 --update-packs      replace existing hub pack files
 --force-wrap        re-wrap an already-wrapped model
---env-file FILE     file with HF_TOKEN=... (needed while repos are private)
+--env-file FILE     file with HF_TOKEN=... (only needed for private repos)
 ```
 
 ## Notes
 
-- While the template repos are private, pass `--env-file` with your own HF
-  token (or set `HF_TOKEN`); once they are public the script works anonymously.
+- The template repos are **public**, so the script works anonymously. `--env-file`
+  (or an `HF_TOKEN` env var) is only needed if you point it at a private repo.
 - Wrapper gotchas (duplicate custom fields, HTML-escaped think tags) are
   checked/printed at the end, per the CapLift guide.
 - CapLift by SegaraRai; background: LM Studio issue #1321.

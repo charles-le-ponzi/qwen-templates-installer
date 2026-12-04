@@ -2,8 +2,8 @@
 """One-click CapLift installer for the ponzles Qwen chat-template packs.
 
 Wraps an installed third-party GGUF with the ponzles LM Studio hub pack
-(8-level Reasoning Effort selector + thinking toggles) using lmstudio-caplift,
-and downloads the pack + raw jinja template if missing.
+(6-level Reasoning Effort selector, None to Extra High, + thinking toggles)
+using lmstudio-caplift, and downloads the pack + raw jinja template if missing.
 
 NEVER overwrites existing models, wrappers, or hub pack files by default:
 existing packs are kept (use --update-packs to replace them deliberately) and
@@ -38,14 +38,17 @@ FAMILIES = {
         "hub": "ponzles/qwen3.8-27b",
         "pack_subdir": "qwen3.8-27b",
         "hf_repo": "ponzles/Qwen3.5-3.8-Advanced-Chat-Template",
-        "arch_re": re.compile(r"qwen3[._\-]?[358]|qwen35", re.I),
+        # Negative lookahead rejects Qwen3 size variants (qwen3-8b/32b/30b);
+        # 'qwen35'/'qwen 3.5'/'qwen3.8' still match. Prefer the architecture
+        # field (see family_candidates); this regex is the name fallback.
+        "arch_re": re.compile(r"qwen\s*3[ ._\-]?[358](?![0-9b])", re.I),
     },
     "2": {
         "label": "Qwen 4 family",
         "hub": "ponzles/qwen4-35b-a3b",
         "pack_subdir": "qwen4-35b-a3b",
         "hf_repo": "ponzles/Qwen4-35B-A3B-Advanced-Chat-Template",
-        "arch_re": re.compile(r"qwen4", re.I),
+        "arch_re": re.compile(r"qwen\s*4(?![0-9])", re.I),
     },
 }
 
@@ -66,7 +69,8 @@ def load_token(args):
         try:
             with open(args.env_file, encoding="utf-8-sig") as fh:
                 for line in fh:
-                    m = re.match(r"\s*HF_TOKEN\s*=\s*(.+?)\s*$", line)
+                    # tolerate 'export HF_TOKEN=*** and trailing # comments
+                    m = re.match(r"\s*(?:export\s+)?HF_TOKEN\s*=\s*(.+?)(?:\s+#.*)?\s*$", line)
                     if m:
                         return m.group(1).strip().strip('"').strip("'")
         except FileNotFoundError:
@@ -138,12 +142,16 @@ def ensure_packs(fam, token, update):
             target.write_bytes(data)
             print(f"[pack] {f} -> {dst}")
         except urllib.error.HTTPError as e:
+            if e.code == 404:
+                raise SystemExit(
+                    f"ERROR: {f} not found in {fam['hf_repo']} (file may have been removed upstream)")
             if e.code in (401, 403):
                 raise SystemExit(
-                    f"ERROR: {fam['hf_repo']} is private (HTTP {e.code}). "
-                    "Set HF_TOKEN (or --env-file) with your HF account, or run after the repo is public."
+                    f"ERROR: cannot download {f} from {fam['hf_repo']} (HTTP {e.code}). "
+                    "The repo may be private, or your HF_TOKEN missing/invalid/expired. "
+                    "Set HF_TOKEN (or --env-file), or run after the repo is public."
                 )
-            raise
+            raise SystemExit(f"ERROR downloading {f}: HTTP {e.code}")
         except Exception as e:
             raise SystemExit(f"ERROR downloading {f}: {e}")
     return dst
@@ -166,13 +174,26 @@ def caplift_json(caplift, lms, *extra):
         raise SystemExit(f"ERROR: caplift returned unparseable JSON: {e}\n{out.stdout[:300]}")
 
 
+def matches_family(model, fam):
+    """Match a caplift model to a template family.
+
+    Prefer the architecture field (caplift exposes e.g. 'qwen35', 'qwen4exp');
+    fall back to a name regex over display/path/publisher. Returns True/False.
+    """
+    arch = str(model.get("architecture") or "")
+    if arch:
+        a = arch.lower()
+        if fam["hub"].startswith("ponzles/qwen3.8"):   # family 1
+            # lookahead rejects size variants like qwen3-32b / qwen3moe
+            return bool(re.search(r"qwen\s*3[ ._\-]?[358](?![0-9b])|qwen35(?![0-9b])|qwen3[_.][58]", a))
+        else:                                           # family 2
+            return bool(re.search(r"qwen\s*4(?![0-9])", a))
+    blob = " ".join(str(model.get(k, "")) for k in ("displayName", "path", "publisher"))
+    return bool(fam["arch_re"].search(blob))
+
+
 def family_candidates(models, fam):
-    out = []
-    for m in models:
-        blob = " ".join(str(m.get(k, "")) for k in ("architecture", "displayName", "path", "publisher"))
-        if fam["arch_re"].search(blob):
-            out.append(m)
-    return out
+    return [m for m in models if matches_family(m, fam)]
 
 
 def verify_wrapper(model_key):
@@ -211,6 +232,14 @@ def main():
     ap.add_argument("--force-wrap", action="store_true", help="re-wrap even if already wrapped")
     ap.add_argument("--env-file", default=None, help="file with HF_TOKEN=... for private repo downloads")
     args = ap.parse_args()
+
+    # Fix stdout/stderr encoding so non-ASCII model paths / caplift output
+    # (CJK, etc.) never crash on a redirected pipe under a legacy code page.
+    for _s in (sys.stdout, sys.stderr):
+        try:
+            _s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
 
     print("=" * 60)
     print(" ponzles chat-template packs - CapLift installer")
@@ -263,9 +292,21 @@ def main():
             # Already wrapped? (caplift --available hides wrapped models)
             t = next((w for w in tracked if w.get("modelKey") == args.model_key), None)
             if t:
+                # Guard against cross-family pairing: a tracked model from the
+                # other family must not be wrapped with this family's pack.
+                if not matches_family({"displayName": t.get("wrapperModelId", ""),
+                                       "path": t.get("targetDir", ""),
+                                       "publisher": t.get("baseModelId", "")}, fam):
+                    other = "2" if fam is FAMILIES["1"] else "1"
+                    raise SystemExit(
+                        f"ERROR: model {args.model_key} does not belong to family "
+                        f"{fam['label']}; re-run with --family {other}")
                 target = {"modelKey": t.get("modelKey", ""), "displayName": t.get("wrapperModelId", "?"),
                           "publisher": "(already wrapped)", "path": t.get("targetDir", "")}
             else:
+                if args.dry_run and caplift is None:
+                    raise SystemExit("[note] caplift not installed; cannot verify --model-key "
+                                     "(install it or run without --dry-run)")
                 raise SystemExit(f"ERROR: --model-key {args.model_key} not among family candidates")
     elif cands:
         print(f"\nFound {len(cands)} matching model(s):")
@@ -276,8 +317,9 @@ def main():
         # Offer already-wrapped family models too, so re-runs can hit the
         # "already wrapped - skipping" path instead of a dead end.
         wrapped_fam = [w for w in tracked
-                       if fam["arch_re"].search(" ".join(str(w.get(k, "")) for k in
-                           ("modelKey", "wrapperModelId", "baseModelId", "targetDir")))]
+                       if matches_family({"displayName": w.get("wrapperModelId", ""),
+                                          "path": w.get("targetDir", ""),
+                                          "publisher": w.get("baseModelId", "")}, fam)]
         for w in wrapped_fam:
             shown.append({"modelKey": w.get("modelKey", ""), "displayName": w.get("wrapperModelId", "?"),
                           "publisher": "(already wrapped)", "path": w.get("targetDir", "")})
@@ -287,7 +329,7 @@ def main():
                 c = input("\nWrap which model [number, q to quit]: ").strip()
             except (EOFError, OSError):
                 print("\n[menu] no input available (non-interactive); use --model-key or --dry-run.")
-                return
+                raise SystemExit(1)
             if c.lower() == "q":
                 print("nothing done.")
                 return
@@ -320,9 +362,16 @@ def main():
     except Exception as e:
         print(f"[jinja] WARNING: download failed ({e}); continuing")
 
-    if args.no_wrap or not target:
+    if args.no_wrap:
         print("\n[no-wrap] packs + jinja installed; wrap skipped.")
         return
+    if not target:
+        # No model matched the family (and --no-wrap was NOT passed): this is
+        # a no-op the user did not ask for. Fail loudly instead of reporting
+        # a success-looking completion with nothing wrapped.
+        print(f"\n[wrap] ERROR: no matching model found for {fam['label']}.")
+        print("[wrap]       Download a compatible GGUF in LM Studio, or pass --model-key.")
+        raise SystemExit(1)
 
     already = [w for w in caplift_json(caplift, lms).get("wrappedModels", [])
                if w.get("modelKey") == target["modelKey"]]
