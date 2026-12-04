@@ -37,14 +37,14 @@ FAMILIES = {
         "label": "Qwen 3.5 / 3.8 family",
         "hub": "ponzles/qwen3.8-27b",
         "pack_subdir": "qwen3.8-27b",
-        "hf_repo": "ponzles/Qwen3.5-3.8-Chat-Template",
+        "hf_repo": "ponzles/Qwen3.5-3.8-Advanced-Chat-Template",
         "arch_re": re.compile(r"qwen3[._\-]?[358]|qwen35", re.I),
     },
     "2": {
         "label": "Qwen 4 family",
         "hub": "ponzles/qwen4-35b-a3b",
         "pack_subdir": "qwen4-35b-a3b",
-        "hf_repo": "ponzles/Qwen4-35B-A3B-Chat-Template",
+        "hf_repo": "ponzles/Qwen4-35B-A3B-Advanced-Chat-Template",
         "arch_re": re.compile(r"qwen4", re.I),
     },
 }

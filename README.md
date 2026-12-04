@@ -8,8 +8,8 @@ Families:
 
 | # | Family | Hub pack | Template repo |
 |---|--------|----------|---------------|
-| 1 | Qwen 3.5 / 3.8 | `ponzles/qwen3.8-27b` | `ponzles/Qwen3.5-3.8-Chat-Template` |
-| 2 | Qwen 4 | `ponzles/qwen4-35b-a3b` | `ponzles/Qwen4-35B-A3B-Chat-Template` |
+| 1 | Qwen 3.5 / 3.8 | `ponzles/qwen3.8-27b` | `ponzles/Qwen3.5-3.8-Advanced-Chat-Template` |
+| 2 | Qwen 4 | `ponzles/qwen4-35b-a3b` | `ponzles/Qwen4-35B-A3B-Advanced-Chat-Template` |
 
 ## Requirements
 
