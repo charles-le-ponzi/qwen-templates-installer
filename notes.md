@@ -8,6 +8,7 @@ Leaderboard (appended per round by parent):
 
 | Round | Job | Correctness | Robustness | Perf | UX | Verdict |
 |-------|-----|------------|------------|------|----|---------|
+| 001 | feature/content | 100 | 100 | - | 100 | KEEP (evaluator 8/8, ratio 1.499) |
 
 ## Kickoff brief (approved: 2026-12-08, by user request "make it ship perfect")
 
