@@ -29,6 +29,8 @@ LMS_DIR = USERPROFILE / ".lmstudio"
 HUB_MODELS = LMS_DIR / "hub" / "models"
 CAPLIFT_DIR = USERPROFILE / ".lmstudio-caplift"
 CAPLIFT_EXE = CAPLIFT_DIR / "lmstudio-caplift.exe"
+CAPLIFT_REGISTRY = HUB_MODELS / ".lmstudio-caplift.json"
+CFG_ROOT = LMS_DIR / ".internal" / "user-concrete-model-default-config"
 RELEASE_API = "https://api.github.com/repos/SegaraRai/lmstudio-caplift/releases/latest"
 PACK_FILES = ["model.yaml", "manifest.json", "README.md", "thumbnail.png"]
 
@@ -196,6 +198,189 @@ def family_candidates(models, fam):
     return [m for m in models if matches_family(m, fam)]
 
 
+def custom_field_namespace(model_key):
+    """Derive the LM Studio customField config-key namespace from a model key.
+
+    LM Studio convention (reverse-engineered from working configs and confirmed
+    against LM Studio's bundle: 'ext.virtualModel.customField.' + ns + '.' + field):
+    split the key on '/', '-' and '_' (all act as separators), drop separators,
+    lowercase the first segment, then camelCase the rest: the first remaining
+    segment stays lowercase, every following segment gets its first letter
+    uppercased (digits stay as-is). Segments are joined with '.'.
+
+    Examples:
+        'local/qwen4-35b-a3b'        -> 'local.qwen435bA3b'
+        'local/altworld_hemmingway-1'-> 'local.altworldHemmingway1'
+        'local/hermes-agentic-coder' -> 'local.hermesAgenticCoder'
+    """
+    parts = [p for p in re.split(r"[/\-_]", model_key) if p]
+    if not parts:
+        return ""
+    result = parts[0].lower()
+    rest = []
+    for i, part in enumerate(parts[1:]):
+        if i == 0 or not part[0].isalpha():
+            rest.append(part)  # first segment of the name stays lowercase
+        else:
+            rest.append(part[0].upper() + part[1:])
+    if rest:
+        result += "." + "".join(rest)
+    return result
+
+
+def attach_template(cfg_root, model_key, jinja_path):
+    """Attach a Jinja chat template to an LM Studio model's config.
+
+    Writes/updates <cfg_root>/<owner>/<name>.json where owner/name come from
+    model_key (e.g. 'local/swiftfly-qwen4-35b-a3b' -> <cfg_root>/local/swiftfly-qwen4-35b-a3b.json).
+
+    The config JSON mirrors LM Studio's working format:
+        {"preset": "", "operation": {"fields": []}, "load": {"fields": [
+            {...},
+            {"key": "llm.load.promptTemplate", "value": {"type": "jinja", "jinjaPromptTemplate": {"template": "..."}}}
+        ]}}
+
+    Rules:
+        - Read jinja file as UTF-8; normalize CRLF -> LF (LM Studio stores LF).
+        - If config exists: load it, REPLACE any existing 'llm.load.promptTemplate' field,
+          keep all other fields untouched, write back with indent=2 and ensure_ascii=False.
+        - If config does not exist: create the minimal shape above.
+        - Create parent dirs as needed.
+        - Return the path written.
+
+    Does NOT add customField operation fields (LM Studio creates those itself when
+    the wrapper is selected in the UI; the hub pack's model.yaml already defines them).
+    """
+    # Parse model_key into owner/name
+    if '/' in model_key:
+        owner, name = model_key.split('/', 1)
+    else:
+        # Fallback: treat entire key as name under 'local'
+        owner, name = 'local', model_key
+    
+    cfg_path = Path(cfg_root) / owner / f"{name}.json"
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    
+    # Read jinja template and normalize line endings
+    jinja_text = Path(jinja_path).read_text(encoding='utf-8')
+    jinja_text = jinja_text.replace('\r\n', '\n')  # CRLF -> LF
+    
+    # Load existing config or create minimal shape
+    if cfg_path.exists():
+        try:
+            cfg = json.loads(cfg_path.read_text(encoding='utf-8'))
+        except (json.JSONDecodeError, OSError):
+            # Corrupt or unreadable: start fresh
+            cfg = {"preset": "", "operation": {"fields": []}, "load": {"fields": []}}
+    else:
+        cfg = {"preset": "", "operation": {"fields": []}, "load": {"fields": []}}
+    
+    # Ensure the expected structure exists
+    cfg.setdefault("preset", "")
+    cfg.setdefault("operation", {"fields": []})
+    cfg.setdefault("load", {"fields": []})
+    if "fields" not in cfg["operation"]:
+        cfg["operation"]["fields"] = []
+    if "fields" not in cfg["load"]:
+        cfg["load"]["fields"] = []
+    
+    # Build the promptTemplate field
+    template_field = {
+        "key": "llm.load.promptTemplate",
+        "value": {
+            "type": "jinja",
+            "jinjaPromptTemplate": {"template": jinja_text}
+        }
+    }
+    
+    # Replace any existing promptTemplate field, keep others
+    fields = cfg["load"]["fields"]
+    fields = [f for f in fields if f.get("key") != "llm.load.promptTemplate"]
+    fields.append(template_field)
+    cfg["load"]["fields"] = fields
+    
+    # Write back with indent=2 and ensure_ascii=False
+    cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding='utf-8')
+    
+    return str(cfg_path)
+
+
+def lookup_wrapper_key(model_key):
+    """Find the wrapperModelId for a target modelKey in the caplift registry.
+
+    The registry lives at <LMS_DIR>/hub/models/.lmstudio-caplift.json and is
+    written by `caplift wrap`. Returns the wrapper model key (e.g.
+    'local/swiftfly-qwen4-35b-a3b') or None if not found / unreadable.
+    """
+    try:
+        data = json.loads(CAPLIFT_REGISTRY.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    for w in data.get("wrappedModels", []):
+        if w.get("modelKey") == model_key:
+            wid = w.get("wrapperModelId")
+            if wid:
+                return wid
+    return None
+
+
+def do_attach(model_key, jinja_path):
+    """Attach jinja_path to the wrapper for model_key. Returns True on success.
+
+    Never raises: on any failure prints a loud WARNING plus the manual-paste
+    fallback and returns False, so an attach problem never fails the install.
+    """
+    wrapper_key = lookup_wrapper_key(model_key)
+    if not wrapper_key:
+        print(f"[attach] WARNING: no wrapper found for {model_key} in the caplift registry")
+        print(f"[attach]          manual fallback: paste {jinja_path} into the wrapper's Prompt Template")
+        return False
+    try:
+        out = attach_template(CFG_ROOT, wrapper_key, jinja_path)
+        print(f"[attach] template attached -> {out}")
+        return True
+    except Exception as e:  # noqa: BLE001 - attach must never fail the install
+        print(f"[attach] WARNING: attach failed ({e})")
+        print(f"[attach]          manual fallback: paste {jinja_path} into the wrapper's Prompt Template")
+        return False
+
+
+def run_attach(target_model_key, jdst, jurl, no_attach):
+    """Attach step used by main(). Returns attach_ok: True/False, or None if skipped."""
+    if no_attach:
+        print("[attach] skipped (--no-attach)")
+        return None
+    if not Path(jdst).exists():
+        print("[attach] WARNING: jinja file not available; cannot attach")
+        print(f"[attach]          manual fallback: download and paste {jurl}")
+        return False
+    return do_attach(target_model_key, jdst)
+
+
+def print_done_banner(jdst, attach_ok, no_attach):
+    """Print the final DONE steps, reflecting whether the template was attached."""
+    print("\n" + "=" * 60)
+    print(" DONE - final steps:")
+    print("  1. Restart LM Studio and select the local/... wrapper in the model picker.")
+    if no_attach:
+        print("  2. In the wrapper's settings, set Prompt Template to Manual Jinja and paste")
+        print(f"     the raw file: {jdst}")
+        print("     (use the file directly - do not copy from a web viewer,")
+        print("      it HTML-escapes think tags)")
+    elif attach_ok:
+        print("  2. The chat template was attached automatically - no manual paste needed.")
+        print("     (If inference still looks wrong, you can paste manually from:")
+        print(f"      {jdst})")
+    else:
+        print("  2. WARNING: automatic template attach did not complete. Set Prompt Template")
+        print("     to Manual Jinja and paste the raw file:")
+        print(f"     {jdst}")
+        print("     (use the file directly - do not copy from a web viewer,")
+        print("      it HTML-escapes think tags)")
+    print("  3. The Effort / Thinking / Preserve controls appear in the options panel.")
+    print("=" * 60)
+
+
 def verify_wrapper(model_key):
     """Check the generated wrapper model.yaml per the CapLift guide gotchas."""
     for w in caplift_json(CAPLIFT_EXE, None).get("wrappedModels", []):
@@ -228,6 +413,8 @@ def main():
     ap.add_argument("--model-key", help="skip the model menu (caplift modelKey)")
     ap.add_argument("--dry-run", action="store_true", help="preview only; no writes")
     ap.add_argument("--no-wrap", action="store_true", help="install packs + jinja, do not wrap")
+    ap.add_argument("--no-attach", action="store_true",
+                    help="do not attach the jinja template to the wrapper's LM Studio config")
     ap.add_argument("--update-packs", action="store_true", help="replace existing hub pack files")
     ap.add_argument("--force-wrap", action="store_true", help="re-wrap even if already wrapped")
     ap.add_argument("--env-file", default=None, help="file with HF_TOKEN=... for private repo downloads")
@@ -344,6 +531,17 @@ def main():
     if args.dry_run:
         print("\n[dry-run] would: download missing packs, download jinja, "
               + ("wrap via caplift + verify." if not args.no_wrap else "(no-wrap)"))
+        if not args.no_wrap and not args.no_attach:
+            wrapper_key = lookup_wrapper_key(target["modelKey"]) if target else None
+            if wrapper_key:
+                owner, _, name = wrapper_key.partition("/")
+                print(f"[dry-run] would: attach the jinja template to {wrapper_key} "
+                      f"(config: {CFG_ROOT / owner / (name + '.json')})")
+            else:
+                print("[dry-run] would: attach the jinja template to the wrapper "
+                      "(wrapper key resolved from the caplift registry after wrap)")
+        elif args.no_attach:
+            print("[dry-run] attach: skipped (--no-attach)")
         return
 
     ensure_packs(fam, token, update=args.update_packs)
@@ -378,6 +576,10 @@ def main():
     if already and not args.force_wrap:
         print(f"\n[wrap] already wrapped as {already[0]['wrapperModelId']} - leaving it untouched.")
         print("[wrap] (use --force-wrap to rebuild it)")
+        # Re-runs still (re)attach the template: it is idempotent and repairs
+        # the manual-paste trap for users who skipped it the first time.
+        attach_ok = run_attach(target["modelKey"], jdst, jurl, args.no_attach)
+        print_done_banner(jdst, attach_ok, args.no_attach)
         return
 
     # NOTE: caplift `wrap` has no --lms flag (only `list` does); it finds LM
@@ -444,15 +646,9 @@ def main():
             raise SystemExit("ERROR: wrap failed (see output above)")
     verify_wrapper(target["modelKey"])
 
-    print("\n" + "=" * 60)
-    print(" DONE - final steps:")
-    print(f"  1. Restart LM Studio and select the local/... wrapper in the model picker.")
-    print(f"  2. In the wrapper's settings, set Prompt Template to Manual Jinja and paste")
-    print(f"     the raw file: {jdst}")
-    print(f"     (use the file directly - do not copy from a web viewer,")
-    print(f"      it HTML-escapes think tags)")
-    print(f"  3. The Effort / Thinking / Preserve controls appear in the options panel.")
-    print("=" * 60)
+    # Attach the downloaded jinja template to the wrapper we just created/verified.
+    attach_ok = run_attach(target["modelKey"], jdst, jurl, args.no_attach)
+    print_done_banner(jdst, attach_ok, args.no_attach)
 
 
 if __name__ == "__main__":
