@@ -582,9 +582,10 @@ def render_list(items, idx, theme, render_fn, arrows, width=MAX_WIDTH,
                 renderer=None):
     """Render a selectable list.
 
-    Arrow mode: the selected row is reverse-video (selected_bg bg, selected_fg
-    fg) across the full row width; unselected rows keep a leading blank column.
-    Number mode: rows numbered '1) 2) ...' in the accent color, no cursor.
+    Arrow mode: the selected row gets a '▸' cursor and bold accent text;
+    unselected rows are rendered in the theme text color. No full-width
+    reverse-video bar (that read as a rendering glitch). Number mode: rows
+    numbered '1) 2) ...' in the accent color, no cursor.
     """
     r = renderer or Renderer(theme, detect_tier())
     out = []
@@ -592,17 +593,14 @@ def render_list(items, idx, theme, render_fn, arrows, width=MAX_WIDTH,
         text = render_fn(item, i == idx)
         if arrows:
             if i == idx:
-                row = " " + text
-                row = pad(row, width)
-                if r.tier != "plain":
-                    row = r.fg(theme["selected_fg"],
-                               r.bg(theme["selected_bg"], row))
-                out.append(row)
+                cursor = r.fg(theme["accent"], "▸")
+                row = cursor + " " + r.bold(r.fg(theme["accent"], text))
             else:
-                out.append(" " + text)
+                row = "  " + r.fg(theme["text"], text)
+            out.append(pad(row, width))
         else:
             num = r.fg(theme["accent"], "%d)" % (i + 1))
-            out.append(num + " " + text)
+            out.append(num + " " + r.fg(theme["text"], text))
     return out
 
 
