@@ -407,7 +407,15 @@ def verify_wrapper(model_key):
     print("[verify] wrapper not found in tracked list; skipping")
 
 
-def main():
+def run_install(family=None, model_key=None, dry_run=False, no_wrap=False,
+                no_attach=False, update_packs=False, force_wrap=False,
+                env_file=None, verbose=True):
+    """Run the full install. Returns 0 on success, non-zero on failure/quit.
+
+    Shared by the CLI (main) and the TUI (tui.py). When `family`/`model_key`
+    are None the corresponding menu is shown (only possible interactively).
+    `verbose=False` suppresses the banner (the TUI draws its own).
+    """
     ap = argparse.ArgumentParser(description="Install ponzles CapLift packs + wrap a GGUF")
     ap.add_argument("--family", choices=list(FAMILIES), help="skip the family menu")
     ap.add_argument("--model-key", help="skip the model menu (caplift modelKey)")
@@ -418,7 +426,15 @@ def main():
     ap.add_argument("--update-packs", action="store_true", help="replace existing hub pack files")
     ap.add_argument("--force-wrap", action="store_true", help="re-wrap even if already wrapped")
     ap.add_argument("--env-file", default=None, help="file with HF_TOKEN=... for private repo downloads")
-    args = ap.parse_args()
+    args = ap.parse_args([])
+    args.family = family
+    args.model_key = model_key
+    args.dry_run = dry_run
+    args.no_wrap = no_wrap
+    args.no_attach = no_attach
+    args.update_packs = update_packs
+    args.force_wrap = force_wrap
+    args.env_file = env_file
 
     # Fix stdout/stderr encoding so non-ASCII model paths / caplift output
     # (CJK, etc.) never crash on a redirected pipe under a legacy code page.
@@ -428,19 +444,25 @@ def main():
         except Exception:
             pass
 
-    print("=" * 60)
-    print(" ponzles chat-template packs - CapLift installer")
-    print("=" * 60)
+    if verbose:
+        print("=" * 60)
+        print(" ponzles chat-template packs - CapLift installer")
+        print("=" * 60)
 
     if not LMS_DIR.exists():
-        raise SystemExit(f"ERROR: LM Studio directory not found: {LMS_DIR}")
+        print(f"ERROR: LM Studio directory not found: {LMS_DIR}")
+        return 1
     lms = find_lms()
     if not lms:
-        raise SystemExit("ERROR: lms.exe not found (LM Studio CLI). Install LM Studio first.")
+        print("ERROR: lms.exe not found (LM Studio CLI). Install LM Studio first.")
+        return 1
     print(f"[lms] {lms}")
     token = load_token(args)
 
     if args.family:
+        if args.family not in FAMILIES:
+            print(f"ERROR: unknown family {args.family!r}; valid: {', '.join(FAMILIES)}")
+            return 1
         fam = FAMILIES[args.family]
         print(f"[family] {fam['label']}")
     else:
@@ -451,10 +473,11 @@ def main():
             try:
                 c = input("choice [1/2, q to quit]: ").strip()
             except (EOFError, OSError):
-                raise SystemExit("ERROR: no input for family menu; use --family 1 or --family 2")
+                print("ERROR: no input for family menu; use --family 1 or --family 2")
+                return 1
             if c.lower() == "q":
                 print("nothing done.")
-                return
+                return 0
             if c in FAMILIES:
                 fam = FAMILIES[c]
                 break
@@ -485,16 +508,18 @@ def main():
                                        "path": t.get("targetDir", ""),
                                        "publisher": t.get("baseModelId", "")}, fam):
                     other = "2" if fam is FAMILIES["1"] else "1"
-                    raise SystemExit(
-                        f"ERROR: model {args.model_key} does not belong to family "
-                        f"{fam['label']}; re-run with --family {other}")
+                    print(f"ERROR: model {args.model_key} does not belong to family "
+                          f"{fam['label']}; re-run with --family {other}")
+                    return 1
                 target = {"modelKey": t.get("modelKey", ""), "displayName": t.get("wrapperModelId", "?"),
                           "publisher": "(already wrapped)", "path": t.get("targetDir", "")}
             else:
                 if args.dry_run and caplift is None:
-                    raise SystemExit("[note] caplift not installed; cannot verify --model-key "
-                                     "(install it or run without --dry-run)")
-                raise SystemExit(f"ERROR: --model-key {args.model_key} not among family candidates")
+                    print("[note] caplift not installed; cannot verify --model-key "
+                          "(install it or run without --dry-run)")
+                    return 1
+                print(f"ERROR: --model-key {args.model_key} not among family candidates")
+                return 1
     elif cands:
         print(f"\nFound {len(cands)} matching model(s):")
         shown = list(cands)
@@ -516,10 +541,10 @@ def main():
                 c = input("\nWrap which model [number, q to quit]: ").strip()
             except (EOFError, OSError):
                 print("\n[menu] no input available (non-interactive); use --model-key or --dry-run.")
-                raise SystemExit(1)
+                return 1
             if c.lower() == "q":
                 print("nothing done.")
-                return
+                return 0
             if c.isdigit() and 1 <= int(c) <= len(shown):
                 target = shown[int(c) - 1]
                 break
@@ -542,7 +567,7 @@ def main():
                       "(wrapper key resolved from the caplift registry after wrap)")
         elif args.no_attach:
             print("[dry-run] attach: skipped (--no-attach)")
-        return
+        return 0
 
     ensure_packs(fam, token, update=args.update_packs)
 
@@ -562,14 +587,14 @@ def main():
 
     if args.no_wrap:
         print("\n[no-wrap] packs + jinja installed; wrap skipped.")
-        return
+        return 0
     if not target:
         # No model matched the family (and --no-wrap was NOT passed): this is
         # a no-op the user did not ask for. Fail loudly instead of reporting
         # a success-looking completion with nothing wrapped.
         print(f"\n[wrap] ERROR: no matching model found for {fam['label']}.")
         print("[wrap]       Download a compatible GGUF in LM Studio, or pass --model-key.")
-        raise SystemExit(1)
+        return 1
 
     already = [w for w in caplift_json(caplift, lms).get("wrappedModels", [])
                if w.get("modelKey") == target["modelKey"]]
@@ -580,7 +605,7 @@ def main():
         # the manual-paste trap for users who skipped it the first time.
         attach_ok = run_attach(target["modelKey"], jdst, jurl, args.no_attach)
         print_done_banner(jdst, attach_ok, args.no_attach)
-        return
+        return 0
 
     # NOTE: caplift `wrap` has no --lms flag (only `list` does); it finds LM
     # Studio via %USERPROFILE%\.lmstudio by default.
@@ -594,7 +619,7 @@ def main():
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=300,
                            encoding="utf-8", errors="replace")
     except subprocess.TimeoutExpired:
-        raise SystemExit("ERROR: caplift wrap timed out")
+        print("ERROR: caplift wrap timed out"); return 1
     print(r.stdout)
     if r.returncode != 0:
         print(r.stderr)
@@ -621,11 +646,11 @@ def main():
                         r = subprocess.run(cmd, capture_output=True, text=True, timeout=300,
                                            encoding="utf-8", errors="replace")
                     except subprocess.TimeoutExpired:
-                        raise SystemExit("ERROR: caplift wrap timed out")
+                        print("ERROR: caplift wrap timed out"); return 1
                     print(r.stdout)
                 else:
                     print("[wrap] leaving it untouched; re-run with --force-wrap to rebuild.")
-                    raise SystemExit(2)
+                    return 2
         if r.returncode != 0:
             answer = "n"
             try:
@@ -638,17 +663,51 @@ def main():
                     r = subprocess.run(cmd + ["--force"], capture_output=True, text=True, timeout=300,
                                        encoding="utf-8", errors="replace")
                 except subprocess.TimeoutExpired:
-                    raise SystemExit("ERROR: caplift wrap timed out")
+                    print("ERROR: caplift wrap timed out"); return 1
                 print(r.stdout)
             else:
                 print("[wrap] not retrying with --force (it would replace existing files).")
         if r.returncode != 0:
-            raise SystemExit("ERROR: wrap failed (see output above)")
+            print("ERROR: wrap failed (see output above)")
+            return 1
     verify_wrapper(target["modelKey"])
 
     # Attach the downloaded jinja template to the wrapper we just created/verified.
     attach_ok = run_attach(target["modelKey"], jdst, jurl, args.no_attach)
     print_done_banner(jdst, attach_ok, args.no_attach)
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Install ponzles CapLift packs + wrap a GGUF")
+    ap.add_argument("--family", choices=list(FAMILIES), help="skip the family menu")
+    ap.add_argument("--model-key", help="skip the model menu (caplift modelKey)")
+    ap.add_argument("--dry-run", action="store_true", help="preview only; no writes")
+    ap.add_argument("--no-wrap", action="store_true", help="install packs + jinja, do not wrap")
+    ap.add_argument("--no-attach", action="store_true",
+                    help="do not attach the jinja template to the wrapper's LM Studio config")
+    ap.add_argument("--update-packs", action="store_true", help="replace existing hub pack files")
+    ap.add_argument("--force-wrap", action="store_true", help="re-wrap even if already wrapped")
+    ap.add_argument("--env-file", default=None, help="file with HF_TOKEN=... for private repo downloads")
+    ap.add_argument("--tui", action="store_true", help="launch the interactive TUI (tui.py)")
+    args = ap.parse_args()
+    if args.tui:
+        raise SystemExit(run_tui())
+    raise SystemExit(run_install(
+        family=args.family, model_key=args.model_key, dry_run=args.dry_run,
+        no_wrap=args.no_wrap, no_attach=args.no_attach,
+        update_packs=args.update_packs, force_wrap=args.force_wrap,
+        env_file=args.env_file))
+
+
+def run_tui():
+    """Launch the TUI. Falls back to the CLI menus if tui.py is unavailable."""
+    try:
+        import tui
+    except ImportError:
+        print("[tui] tui.py not found; falling back to the interactive CLI menus.")
+        return run_install()
+    return tui.main()
 
 
 if __name__ == "__main__":

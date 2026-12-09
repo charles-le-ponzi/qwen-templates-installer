@@ -9,6 +9,7 @@ Leaderboard (appended per round by parent):
 | Round | Job | Correctness | Robustness | Perf | UX | Verdict |
 |-------|-----|------------|------------|------|----|---------|
 | 001 | feature/content | 100 | 100 | - | 100 | KEEP (evaluator 8/8, ratio 1.499) |
+| 002 | feature/content | 100 | 100 | - | 100 | KEEP (evaluator 10/10, ratio 1.412) |
 
 ## Kickoff brief (approved: 2026-12-08, by user request "make it ship perfect")
 
@@ -186,5 +187,69 @@ Leaderboard (appended per round by parent):
   keeps the install usable.
 - Mocking module-level constants (CAPLIFT_REGISTRY, CFG_ROOT) in tests lets
   the full attach wiring be exercised without touching the live install.
+
+### Scores
+## Round 002 — 2026-12-08 — feature/content
+### Changed
+- caplift_setup.py: refactored main() into run_install(...) returning exit
+  codes (no argparse inside; kwargs family/model_key/dry_run/no_wrap/
+  no_attach/update_packs/force_wrap/env_file/verbose). All raise SystemExit
+  paths inside run_install converted to print+return. New main() parses argv
+  (adds --tui) and delegates. Added unknown-family guard (FAMILIES[key]
+  KeyError -> clean error). New run_tui() with CLI fallback.
+- tui.py (NEW, ~314 lines, stdlib only): 3-step TUI - family select, live
+  model list from caplift (unwrapped + already-wrapped marked), options
+  toggles, confirm, runs run_install. Arrow-key nav via msvcrt on Windows;
+  number-input fallback (--no-arrows or non-TTY stdin). Options screen works
+  in both modes (Space/Enter toggle+confirm; N/tN/c in number mode).
+- evaluate.py: +2 checks (run-install: importable, kwargs complete, returns
+  int; tui: compiles, arrow select + options toggles verified headless,
+  --help no hang). dry-run check now pins a model-key so it stays
+  deterministic regardless of how many models are installed.
+- README.md: TUI section (recommended) + CLI section; --tui and --no-arrows
+  documented in Flags.
+
+### Verified
+- python evaluate.py -> SCORE: 100 (10/10), exit 0.
+- python tui.py --no-arrows with piped input (family 2 -> model 1 -> toggle
+  dry-run -> confirm -> y): full flow ran, dry-run install exit 0.
+- Headless logic tests: arrow select (down,down,enter -> 3rd item), wrap-around
+  (up from first -> last), q cancels, options toggle+confirm both modes - all pass.
+- python caplift_setup.py --family 2 --dry-run --model-key <key> -> exit 0.
+- Repo visibility confirmed public via GitHub API (visibility: public).
+
+### NOT verified
+- Real-arrow-key interactive session in a live Windows console (msvcrt path
+  unit-tested by monkeypatching read_key; the actual getwch() console loop was
+  not driven by a human keystroke this session).
+- A real (non-dry-run) install through the TUI (would touch the live LM
+  Studio install; the underlying run_install path was verified in round 001).
+- install-caplift.bat --tui passthrough (bat forwards %*, so --tui reaches
+  python; not executed this session).
+
+### Top-10 worst problems (still visible)
+1. No live LM Studio load test of the attached template in CI/evaluator
+   (carried from round 001).
+2. attach_template overwrites a corrupt config with the minimal shape
+   (carried from round 001).
+3. Already-wrapped re-run re-downloads packs+jinja before attaching (carried).
+4. custom_field_namespace ownerless-key edge untested in real LM Studio
+   (carried; ownerless keys do not occur in practice).
+5. LM Studio running during attach may overwrite the config on exit (carried;
+   README says restart after install).
+6. Evaluator attach test does not assert full JSON shape (carried).
+7. No test for dry-run attach-preview output (carried).
+8. install-caplift.bat flag passthrough not executed (new, minor).
+9. Registry read directly rather than via caplift list --json (carried).
+10. README assumes Windows (carried).
+
+### Lessons
+- msvcrt.getwch() blocks forever on piped stdin - any TUI test must force
+  number mode (--no-arrows) or monkeypatch read_key; never pipe into arrow mode.
+- Evaluator checks that shell out to the CLI must pin --model-key: the moment
+  a model is installed, the unpinned dry-run hits the interactive menu and
+  exits 1. Determinism first.
+- Space-as-select in arrow mode means a toggle-then-confirm sequence needs
+  Space (toggle) then move+Enter (confirm) - one Enter per action, no extras.
 
 ### Scores

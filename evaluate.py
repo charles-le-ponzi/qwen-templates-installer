@@ -37,17 +37,34 @@ def t_compile():
 
 
 # 2. Dry-run against the real environment exits 0 and writes nothing.
+#    Pin a model-key so the check never depends on how many models are
+#    installed (an empty list would otherwise hit the interactive menu).
 def t_dry_run():
-    r = subprocess.run(
-        [sys.executable, str(SCRIPT), "--family", "2", "--dry-run"],
-        capture_output=True, text=True, timeout=180,
-        encoding="utf-8", errors="replace",
-    )
+    import caplift_setup as cs
+    lms = cs.find_lms()
+    key = None
+    if lms:
+        try:
+            caplift = cs.ensure_caplift()
+            models = cs.caplift_json(caplift, lms, "--available").get("availableModels", [])
+            for fam in cs.FAMILIES.values():
+                cands = cs.family_candidates(models, fam)
+                if cands:
+                    key = cands[0].get("modelKey")
+                    fam_key = next(k for k, f in cs.FAMILIES.items() if f is fam)
+                    break
+        except SystemExit:
+            pass
+    cmd = [sys.executable, str(SCRIPT), "--family", "2", "--dry-run"]
+    if key:
+        cmd += ["--model-key", key]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=180,
+                       encoding="utf-8", errors="replace")
     if r.returncode != 0:
         raise AssertionError(f"exit {r.returncode}: {(r.stderr or r.stdout)[-300:]}")
     if "[dry-run]" not in r.stdout:
         raise AssertionError("dry-run banner missing from output")
-    return "exit 0, dry-run banner present"
+    return "exit 0, dry-run banner present" + (f" (model-key {key})" if key else " (no models; menu path)")
 
 
 # 3. Family matching pure logic.
@@ -151,6 +168,55 @@ def t_help():
     return "--help mentions attach"
 
 
+# 9. Feature: run_install() is importable and returns exit codes (no argparse).
+def t_run_install():
+    sys.path.insert(0, str(ROOT))
+    import caplift_setup as cs
+    fn = getattr(cs, "run_install", None)
+    if fn is None:
+        raise AssertionError("run_install() not implemented")
+    import inspect
+    sig = inspect.signature(fn)
+    for param in ("family", "model_key", "dry_run", "no_wrap", "no_attach",
+                  "update_packs", "force_wrap", "env_file", "verbose"):
+        if param not in sig.parameters:
+            raise AssertionError(f"run_install missing param {param}")
+    # Calling with a bogus family must return an int, not raise SystemExit
+    rc = cs.run_install(family="9", model_key="nope", dry_run=True, verbose=False)
+    if not isinstance(rc, int):
+        raise AssertionError(f"run_install returned {type(rc)}, expected int")
+    return "run_install importable, kwargs complete, returns int"
+
+
+# 10. Feature: TUI exists, compiles, and its key logic works headless.
+def t_tui():
+    tui_path = ROOT / "tui.py"
+    if not tui_path.exists():
+        raise AssertionError("tui.py missing")
+    py_compile.compile(str(tui_path), doraise=True)
+    sys.path.insert(0, str(ROOT))
+    import tui
+    # Arrow-mode select(): navigate and pick
+    keys = iter(["down", "down", "enter"])
+    tui.read_key = lambda: next(keys)
+    picked = tui.select("t", ["a", "b", "c"], lambda it, s: it, arrows=True)
+    if picked != "c":
+        raise AssertionError(f"arrow select picked {picked!r}")
+    # Options screen: toggle opt0 with space, move to CONFIRM (idx 1), enter
+    opts = [{"key": "dry_run", "label": "d", "on": False}]
+    keys = iter(["space", "down", "enter"])
+    res = tui.options_screen(opts, arrows=True)
+    if res != {"dry_run": True}:
+        raise AssertionError(f"options_screen returned {res}")
+    # --help works (no hang)
+    r = subprocess.run([sys.executable, str(tui_path), "--help"],
+                       capture_output=True, text=True, timeout=60,
+                       encoding="utf-8", errors="replace")
+    if r.returncode != 0 or "no-arrows" not in r.stdout:
+        raise AssertionError("tui.py --help failed")
+    return "tui compiles; arrow select + options toggles verified; --help ok"
+
+
 def main():
     check("compile", t_compile)
     check("dry-run", t_dry_run)
@@ -160,6 +226,8 @@ def main():
     check("attach-template", t_attach)
     check("readme", t_readme)
     check("help-text", t_help)
+    check("run-install", t_run_install)
+    check("tui", t_tui)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

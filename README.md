@@ -18,8 +18,33 @@ Families:
 
 ## Usage
 
+### TUI (recommended)
+
+```
+python tui.py
+```
+
+or double-click `install-caplift.bat` and add `--tui` (or just run the .bat —
+it drops you into the same menus). The TUI walks you through:
+
+1. **Family** — Qwen 3.5/3.8 or Qwen 4 (arrow keys + Enter, or type the number)
+2. **Model** — live list of your installed GGUFs for that family, including
+   already-wrapped ones (marked `[wrapped]`; picking one re-attaches the
+   template instead of re-wrapping)
+3. **Options** — toggle dry-run / no-wrap / no-attach / force-wrap / update-packs
+4. **Confirm** — shows exactly what will run, then executes
+
+Arrow-key navigation (Windows `msvcrt`); `--no-arrows` forces number-input mode
+(also automatic when stdin is not a TTY).
+
+### CLI
+
+```
+python caplift_setup.py --family 2 --model-key <key>
+```
+
 1. Download any compatible third-party GGUF in LM Studio as usual.
-2. Double-click `install-caplift.bat`.
+2. Double-click `install-caplift.bat` (or run `python caplift_setup.py`).
 3. Pick the family, pick your GGUF. The script:
    - installs `lmstudio-caplift.exe` (if missing) to `%USERPROFILE%\.lmstudio-caplift\`
    - downloads the hub pack into `%USERPROFILE%\.lmstudio\hub\models\ponzles\…`
@@ -55,6 +80,7 @@ editor and copy — do not copy from a web viewer, it HTML-escapes think tags).
 ```
 --family 1|2        skip the family menu
 --model-key KEY     skip the model menu (caplift modelKey)
+--tui               launch the interactive TUI (tui.py)
 --dry-run           preview only
 --no-wrap           install packs + jinja, don't wrap
 --no-attach         install packs + jinja + wrap, but do not attach the
@@ -63,6 +89,8 @@ editor and copy — do not copy from a web viewer, it HTML-escapes think tags).
 --force-wrap        re-wrap an already-wrapped model
 --env-file FILE     file with HF_TOKEN=... (only needed for private repos)
 ```
+
+`tui.py` also accepts `--no-arrows` (force number-input mode).
 
 ## Notes
 
