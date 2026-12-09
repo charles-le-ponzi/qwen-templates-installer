@@ -17,7 +17,7 @@ Or via the installer:  python caplift_setup.py --tui
 Themed rendering (themes.py): pixel wordmark header, rounded panels with
 embedded titles, reverse-video selection or numbered lists, status bar.
 Themes: sakura (default), bubblegum, catppuccin, tokyo, omarchy, pika,
-gruvbox.  --theme NAME / TUI_THEME env / --list-themes / --no-color.
+gruvbox, qwen4.  --theme NAME / TUI_THEME env / --list-themes / --no-color.
 """
 import argparse
 import os

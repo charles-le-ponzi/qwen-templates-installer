@@ -86,16 +86,24 @@ def t_family():
 # 4. Token loading tolerates 'export VAR=...' and trailing comments.
 def t_token():
     import argparse
+    import os
     sys.path.insert(0, str(ROOT))
     import caplift_setup as cs
     with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False, encoding="utf-8") as fh:
         fh.write("export HF_TOKEN=abc123 # my token\nOTHER=***\n")
         path = fh.name
     args = argparse.Namespace(env_file=path)
-    tok = cs.load_token(args)
-    Path(path).unlink()
+    # Isolate from the ambient HF_TOKEN (load_token prefers the env var, which
+    # would mask the --env-file parsing path this test exists to verify).
+    saved = os.environ.pop("HF_TOKEN", None)
+    try:
+        tok = cs.load_token(args)
+    finally:
+        if saved is not None:
+            os.environ["HF_TOKEN"] = saved
+        Path(path).unlink()
     assert tok == "abc123", f"got {tok!r}"
-    return "export/comment parsing ok"
+    return "export/comment parsing ok (env-isolated)"
 
 
 # 5. Feature: customField namespace derivation (LM Studio convention).
@@ -217,7 +225,7 @@ def t_tui():
     return "tui compiles; arrow select + options toggles verified; --help ok"
 
 
-# 11. Feature: --list-themes exits 0 and lists all 7 themes.
+# 11. Feature: --list-themes exits 0 and lists all 8 themes.
 def t_list_themes():
     r = subprocess.run(
         [sys.executable, str(ROOT / "tui.py"), "--list-themes"],
@@ -229,7 +237,7 @@ def t_list_themes():
     missing = [n for n in THEMES_ORDER if n not in r.stdout]
     if missing:
         raise AssertionError(f"--list-themes missing themes: {missing}")
-    return "--list-themes exit 0, all 7 themes listed"
+    return "--list-themes exit 0, all 8 themes listed"
 
 
 # 12. Feature: every theme renders a frame in plain mode, <= 100 cols.
@@ -257,15 +265,15 @@ def t_theme_render():
             maxw = max(maxw, w)
             if "\x1b" in ln:
                 raise AssertionError(f"{name}: plain mode emitted ANSI")
-    return f"7 themes render plain, no ANSI, max width {maxw}"
+    return f"8 themes render plain, no ANSI, max width {maxw}"
 
 
-# 13. Feature: themes.py imports; THEMES has 7 entries with all roles.
+# 13. Feature: themes.py imports; THEMES has 8 entries with all roles.
 def t_themes_module():
     sys.path.insert(0, str(ROOT))
     import themes as T
-    if len(T.THEMES) != 7:
-        raise AssertionError(f"THEMES has {len(T.THEMES)} entries, expected 7")
+    if len(T.THEMES) != 8:
+        raise AssertionError(f"THEMES has {len(T.THEMES)} entries, expected 8")
     for name, th in T.THEMES.items():
         for role in T.REQUIRED_ROLES:
             if role not in th:
@@ -282,7 +290,7 @@ def t_themes_module():
     assert T.gradient_color(["#000000", "#ffffff"], 0.5) == (128, 128, 128)
     wm = T.wordmark("PONZLES", T.THEMES["sakura"], T.Renderer(T.THEMES["sakura"], "plain"))
     assert len(wm) == 5 and all(len(l) <= 100 for l in wm)
-    return "themes.py: 7 themes, all roles present, helpers ok"
+    return "themes.py: 8 themes, all roles present, helpers ok"
 
 
 # 14. Feature: every theme has a mascot that renders <= 100 cols and <= 12 rows.
@@ -310,10 +318,10 @@ def t_mascots():
             centered = T.center_lines([ln], 100)[0]
             if T.visible_width(centered) > 100:
                 raise AssertionError(f"theme {name} centered mascot row > 100 cols")
-    return "7 mascots: <=12 rows, <=40 cols, plain-safe, center within 100"
+    return "8 mascots: <=12 rows, <=40 cols, plain-safe, center within 100"
 
 
-THEMES_ORDER = ["sakura", "bubblegum", "catppuccin", "tokyo", "omarchy", "pika", "gruvbox"]
+THEMES_ORDER = ["sakura", "bubblegum", "catppuccin", "tokyo", "omarchy", "pika", "gruvbox", "qwen4"]
 
 
 def main():

@@ -130,6 +130,24 @@ THEMES = {
             "  \u2580\u2580\u2580\u2580\u2580\u2580\u2580\u2580  ",
         ],
     },
+    "qwen4": {
+        "bg": "#0a0814", "panel": "#0a0814", "border": "#615ced",
+        "title": "#a4a2f4", "accent": "#7571f2",
+        "selected_bg": "#615ced", "selected_fg": "#0a0814",
+        "text": "#e7e5f4", "muted": "#7d78a3",
+        "success": "#34d399", "error": "#fb7185", "warning": "#fbbf24",
+        "gradient": ["#615ced", "#8884f1", "#a4a2f4", "#d2d0f9"],
+        "gradient_axis": "h", "deco": "\u2726 \u2316",
+        "mascot": [
+            "     \u2597\u259f\u2588\u2599\u2596     ",
+            "   \u2597\u259f\u2588\u2588\u2588\u2588\u2588\u2599\u2596   ",
+            "  \u2597\u2588\u2588\u2588\u2588\u2588\u2580\u2580\u259f\u2588\u2599  ",
+            "  \u259d\u2588\u2588\u2588\u2588\u2588\u258c\u2597\u2588\u2588\u2598  ",
+            "   \u259d\u2580\u2588\u2588\u2588\u2588\u258c\u2588\u2588   ",
+            "    \u2597\u259f\u2588\u2588\u2588\u2588\u2598    ",
+            "     \u259d\u2580\u2580\u2580      ",
+        ],
+    },
 }
 
 VIBES = {
@@ -140,6 +158,7 @@ VIBES = {
     "omarchy": "lime on black with sky-blue wordmark; minimal, one loud accent",
     "pika": "yellow/orange/red electric; loud, fun, maximum energy",
     "gruvbox": "retro amber on warm dark brown; earthy",
+    "qwen4": "Qwen violet on deep indigo-black; brand-true electric ramp, pinwheel mascot",
 }
 
 REQUIRED_ROLES = (
