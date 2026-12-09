@@ -285,6 +285,34 @@ def t_themes_module():
     return "themes.py: 7 themes, all roles present, helpers ok"
 
 
+# 14. Feature: every theme has a mascot that renders <= 100 cols and <= 12 rows.
+def t_mascots():
+    sys.path.insert(0, str(ROOT))
+    import themes as T
+    for name in THEMES_ORDER:
+        th = T.THEMES[name]
+        mascot = th.get("mascot")
+        if not mascot or not isinstance(mascot, list):
+            raise AssertionError(f"theme {name} missing mascot list")
+        if len(mascot) > 12:
+            raise AssertionError(f"theme {name} mascot has {len(mascot)} rows (> 12)")
+        for ln in mascot:
+            w = T.visible_width(ln)
+            if w > 40:
+                raise AssertionError(f"theme {name} mascot row width {w} > 40: {ln!r}")
+        # mascot_lines renders without ANSI in plain mode, <= 100 cols centered
+        r = T.Renderer(th, "plain")
+        ml = T.mascot_lines(th, r)
+        assert len(ml) == len(mascot), f"theme {name} mascot_lines count mismatch"
+        for ln in ml:
+            if "\x1b" in ln:
+                raise AssertionError(f"theme {name} mascot emitted ANSI in plain mode")
+            centered = T.center_lines([ln], 100)[0]
+            if T.visible_width(centered) > 100:
+                raise AssertionError(f"theme {name} centered mascot row > 100 cols")
+    return "7 mascots: <=12 rows, <=40 cols, plain-safe, center within 100"
+
+
 THEMES_ORDER = ["sakura", "bubblegum", "catppuccin", "tokyo", "omarchy", "pika", "gruvbox"]
 
 
@@ -302,6 +330,7 @@ def main():
     check("list-themes", t_list_themes)
     check("theme-render", t_theme_render)
     check("themes-module", t_themes_module)
+    check("mascots", t_mascots)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

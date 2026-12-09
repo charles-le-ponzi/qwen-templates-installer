@@ -34,6 +34,10 @@ def render_frame(name, theme, tier):
     lines.extend(T.center_lines(wm, WIDTH))
     sub = r.role("muted", "ponzles chat-template packs - CapLift installer")
     lines.append(T.center_lines([sub], WIDTH)[0])
+    # Mascot motif centered below the subtitle.
+    mascot = T.mascot_lines(theme, r)
+    if mascot:
+        lines.extend(T.center_lines(mascot, WIDTH))
     lines.append("")
     lines.extend(T.panel("Step 1/3 - Which template family?",
                          T.render_list(ITEMS, 0, theme,

@@ -95,3 +95,76 @@ Leaderboard:
 - Status bar width math must account for the two spaces around the ─ run; off-by-2 caused clip() to append a stray reset in plain mode (caught by the no-ANSI check).
 - clip() should only append a reset when the source actually contained ANSI, otherwise plain-mode output leaks \x1b[0m.
 - 256-color mapping needs the palette INDEX, not the nearest RGB tuple.
+
+## Round 004 — 2026-12-09 — polish/UX (mascots + fine details + skill)
+### Changed
+- themes.py: added a `mascot` role (list of ASCII-art rows) to all 7 themes —
+  sakura tree, bubblegum cassette deck, catppuccin cat, tokyo torii gate,
+  omarchy diamond mark, pika lightning bolt, gruvbox retro square. Each ≤12
+  rows, ≤40 cols. Added `mascot_lines(theme, renderer, color_role)` helper that
+  colors the motif with the accent role (plain mode returns rows unchanged).
+  Added `mascot` to REQUIRED_ROLES.
+- themes.py: panel title is now BOLD + title color (spec §3 deviation fixed —
+  round 003 applied color only). `panel()` wraps the embedded title in
+  `r.bold(...)`.
+- themes.py: catppuccin deco changed from nerd-font glyph `\uf4a5` (tofu on
+  terminals without that font) to `\u2727` (✧), matching the other themes.
+- tui.py: `header_lines()` now appends the centered mascot below the subtitle.
+- preview.py: `render_frame()` includes the centered mascot so previews show it.
+- evaluate.py: added check 14 `mascots` — every theme's mascot is a list, ≤12
+  rows, ≤40 cols/row, `mascot_lines` plain-safe (no ANSI), centers within 100.
+  Existing 13 checks untouched.
+- Skill `tui-themes` created (creative category) via skill_manage: SKILL.md +
+  references/design-spec.md (copied from tui-design-specs) + scripts/themes.py
+  (bundled renderer). Description 60 chars, ends with period. Bundled themes.py
+  compiles and carries all 7 mascots.
+### Verified
+- python evaluate.py → SCORE: 100 (14/14 checks) [round 003 was 13/13].
+- python tui.py --list-themes → exit 0, all 7 themes + default marker.
+- python tui.py --no-arrows --theme <each of 7> piped (2→1→1→c→n): all exit 0,
+  reached "Proceed? [Y/n]", cancelled; max width 100, zero ANSI each.
+- python preview.py → all 14 preview files regenerated with mascots; .txt files
+  verified no-ANSI and ≤100 cols; mascots present in every .txt.
+- 80-col width simulation (all 7 themes, plain + truecolor): nothing overflows
+  or breaks; max width 80 everywhere.
+- Gradient smoothness spot-checks: sakura v-axis rows map to t=0/0.25/0.5/0.75/1
+  exactly; pika h-axis columns interpolate linearly. Selected-row contrast
+  ratios all ≥5.36 (sakura lowest) — readable.
+- Screenshot evidence: opened all 7 preview HTMLs in a browser, saved PNGs to
+  previews/evidence/{sakura,bubblegum,catppuccin,tokyo,omarchy,pika,gruvbox}.png.
+  Saw: gradient wordmarks render smoothly, mascots render in accent color,
+  panel titles bold, reverse-video selection readable, status bars full-width.
+- skill_view(name='tui-themes') loads; description 60 chars ends with period;
+  references/design-spec.md and scripts/themes.py exist in the skill dir;
+  bundled themes.py compiles, 7 themes, mascot role present.
+### NOT verified
+- Live arrow-key session driven by a human in a real Windows Terminal (msvcrt +
+  VT color on screen); only headless/monkeypatched and piped number-mode runs.
+- 256/16-color tiers verified for SGR structure + width, not visually in a real
+  256-color terminal.
+- Mascot glyphs (▄ █ ▀ ╔ ║ ╠ ╗ ╝ ┌ ┐ └ ┘ ○) not visually confirmed on a real
+  cp1252 cmd.exe console (only in browser HTML + plain .txt).
+- previews/evidence PNGs were viewed in-browser by the agent, not by a human.
+### Top-10 worst problems (still visible)
+1. No live-terminal visual QA of colored output (tiers verified programmatically).
+2. Wordmark is fixed 5x5 font — words >19 chars exceed 100 cols; caller must
+   fall back (not implemented for arbitrary strings).
+3. clear() still shells out to cls/clear per frame (flicker); no alternate-screen.
+4. Status bar right text clips silently when left text is very long.
+5. Theme choice is not persisted (no config file); must pass flag/env each run.
+6. Number-mode 'invalid choice' prints below the frame without a redraw.
+7. Mascots are static block art; no animation or per-theme color variation
+   beyond the single accent role.
+8. previews/ dir is untracked and not in .gitignore — parent must decide.
+9. Bubblegum cassette mascot uses ○ (U+25CB) which may render wide on some fonts.
+10. Skill bundled themes.py is a copy — drift risk if repo themes.py changes.
+### Lessons
+- Mascot rows must be measured with visible_width, not len(), if any row could
+  carry ANSI; here they're plain strings so len() is fine, but keep the habit.
+- Bold on the panel title needs r.bold() around the colored title, and plain
+  mode must skip the bold wrapper or it leaks \x1b[1m.
+- Nerd-font glyphs in deco are a portability trap — stick to common BMP glyphs.
+- skill_manage write_file for references/scripts is the way to bundle assets;
+  the dangling-reference lint fires until the file is actually written.
+- Reload the themes module (importlib.reload) after editing it in a persistent
+  kernel, or you test stale code.

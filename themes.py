@@ -26,6 +26,15 @@ THEMES = {
         "success": "#a6e3a1", "error": "#f38ba8", "warning": "#f9e2af",
         "gradient": ["#ff9ec4", "#f7a8c9", "#ffd6e8", "#ffffff"],
         "gradient_axis": "v", "deco": "\u2740 \u2726",
+        "mascot": [
+            "     \u2584\u2584\u2584     ",
+            "   \u2584\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2584 ",
+            "  \u2584\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2584",
+            "  \u2580\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2580",
+            "   \u2580\u2580\u2588\u2588\u2588\u2588\u2588\u2580\u2580 ",
+            "     \u2584\u2588\u2588\u2588\u2584   ",
+            "     \u2580\u2588\u2588\u2588\u2580   ",
+        ],
     },
     "bubblegum": {
         "bg": "#0d0d12", "panel": "#0d0d12", "border": "#4ee1e8",
@@ -35,6 +44,13 @@ THEMES = {
         "success": "#7ee8a1", "error": "#f06e8e", "warning": "#e8d44e",
         "gradient": ["#4ee1e8", "#7ab8f0", "#e64ee1", "#e8d44e"],
         "gradient_axis": "h", "deco": "\u2726 \u26a1",
+        "mascot": [
+            "  \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
+            "  \u2502 \u25cb     \u25cb \u2502",
+            "  \u2502 \u2584\u2584\u2584\u2584\u2584\u2584\u2584\u2584\u2584 \u2502",
+            "  \u2502         \u2502",
+            "  \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518",
+        ],
     },
     "catppuccin": {
         "bg": "#1e1e2e", "panel": "#181825", "border": "#6c7086",
@@ -43,7 +59,12 @@ THEMES = {
         "text": "#cdd6f4", "muted": "#a6adc8",
         "success": "#a6e3a1", "error": "#f38ba8", "warning": "#f9e2af",
         "gradient": ["#cba6f7", "#fab387", "#a6e3a1", "#89b4fa"],
-        "gradient_axis": "h", "deco": "\u2726 \uf4a5",
+        "gradient_axis": "h", "deco": "\u2726 \u2727",
+        "mascot": [
+            "   /\\_/\\  ",
+            "  ( o.o ) ",
+            "   > ^ <  ",
+        ],
     },
     "tokyo": {
         "bg": "#1a1b26", "panel": "#16161e", "border": "#545c7e",
@@ -53,6 +74,14 @@ THEMES = {
         "success": "#9ece6a", "error": "#f7768e", "warning": "#e0af68",
         "gradient": ["#7aa2f7", "#bb9af7", "#73daca"],
         "gradient_axis": "v", "deco": "\u2726 \u2727",
+        "mascot": [
+            " \u2554\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2557 ",
+            " \u2551       \u2551 ",
+            " \u2560\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2563 ",
+            " \u2551       \u2551 ",
+            " \u2551       \u2551 ",
+            " \u2551       \u2551 ",
+        ],
     },
     "omarchy": {
         "bg": "#111318", "panel": "#111318", "border": "#3a3f4d",
@@ -62,6 +91,12 @@ THEMES = {
         "success": "#b9f27c", "error": "#f06e8e", "warning": "#e0af68",
         "gradient": ["#d7ccff", "#9ecbff", "#7db4f7", "#b7a5f7"],
         "gradient_axis": "v", "deco": "\u2726",
+        "mascot": [
+            "   \u2584\u2584\u2584\u2584\u2584   ",
+            " \u2584\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2584 ",
+            " \u2580\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2580 ",
+            "   \u2580\u2580\u2580\u2580\u2580   ",
+        ],
     },
     "pika": {
         "bg": "#17120a", "panel": "#17120a", "border": "#f7d64e",
@@ -71,6 +106,14 @@ THEMES = {
         "success": "#a6e3a1", "error": "#e85a4f", "warning": "#f7d64e",
         "gradient": ["#f7d64e", "#f79b4e", "#e85a4f"],
         "gradient_axis": "h", "deco": "\u26a1 \u2726",
+        "mascot": [
+            "   \u2584\u2588\u2588\u2588   ",
+            "  \u2584\u2588\u2588\u2588    ",
+            " \u2584\u2588\u2588\u2588\u2588\u2588\u2588\u2588 ",
+            "   \u2584\u2588\u2588\u2588   ",
+            "  \u2584\u2588\u2588\u2588    ",
+            " \u2584\u2588\u2588\u2588     ",
+        ],
     },
     "gruvbox": {
         "bg": "#282828", "panel": "#1d2021", "border": "#7c6f64",
@@ -80,6 +123,12 @@ THEMES = {
         "success": "#b8bb26", "error": "#fb4934", "warning": "#fabd2f",
         "gradient": ["#fabd2f", "#fe8019", "#b8bb26"],
         "gradient_axis": "v", "deco": "\u2726 \u2727",
+        "mascot": [
+            "  \u2584\u2584\u2584\u2584\u2584\u2584\u2584  ",
+            "  \u2588\u2580\u2580\u2580\u2580\u2580\u2580\u2588  ",
+            "  \u2588      \u2588 ",
+            "  \u2580\u2580\u2580\u2580\u2580\u2580\u2580\u2580  ",
+        ],
     },
 }
 
@@ -96,7 +145,7 @@ VIBES = {
 REQUIRED_ROLES = (
     "bg", "panel", "border", "title", "accent", "selected_bg", "selected_fg",
     "text", "muted", "success", "error", "warning", "gradient",
-    "gradient_axis", "deco",
+    "gradient_axis", "deco", "mascot",
 )
 
 DEFAULT_THEME = "sakura"
@@ -428,6 +477,23 @@ def center_lines(lines, width):
     return out
 
 
+def mascot_lines(theme, renderer=None, color_role="accent"):
+    """Render the theme mascot as a list of colored lines.
+
+    Each mascot row is colored with the theme's accent role (or the given
+    role). Plain mode returns the rows unchanged. The caller positions them.
+    Returns [] if the theme has no mascot.
+    """
+    mascot = theme.get("mascot")
+    if not mascot:
+        return []
+    r = renderer or Renderer(theme, detect_tier())
+    if r.tier == "plain":
+        return list(mascot)
+    hexv = theme.get(color_role) or theme.get("accent")
+    return [r.fg(hexv, ln) for ln in mascot]
+
+
 # --------------------------------------------------------------------------
 # Panel (rounded box, embedded title)
 # --------------------------------------------------------------------------
@@ -444,10 +510,11 @@ def panel(title, lines, theme, width, renderer=None):
         title = clip(title, max(0, inner - 4))
     border = theme["border"]
     tcol = theme["title"]
-    # top border: ╭─ Title ───╮  (one space each side of the title)
+    # top border: ╭─ Title ───╮  (one space each side of the title, bold)
     fill = max(0, inner - len(title) - 3)
+    title_str = r.bold(r.fg(tcol, title)) if r.tier != "plain" else title
     top = (r.fg(border, "\u256d\u2500") + " "
-           + r.fg(tcol, title) + " "
+           + title_str + " "
            + r.fg(border, "\u2500" * fill + "\u256e"))
     body = theme.get("panel") or theme["bg"]
     out = [top]

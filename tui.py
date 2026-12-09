@@ -107,11 +107,15 @@ def out(line=""):
 
 
 def header_lines():
-    """Pixel wordmark + muted subtitle, centered. Plain-safe."""
+    """Pixel wordmark + muted subtitle + mascot, centered. Plain-safe."""
     wm = T.wordmark(T.WORDMARK, THEME, RENDERER)
     lines = T.center_lines(wm, WIDTH)
     sub = RENDERER.role("muted", "ponzles chat-template packs - CapLift installer")
     lines.append(T.center_lines([sub], WIDTH)[0])
+    # Mascot motif centered below the subtitle (<=12 rows, <=40 cols).
+    mascot = T.mascot_lines(THEME, RENDERER)
+    if mascot:
+        lines.extend(T.center_lines(mascot, WIDTH))
     return lines
 
 
