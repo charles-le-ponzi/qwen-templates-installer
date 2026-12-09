@@ -11,8 +11,13 @@ Flow:
   3. Toggle options (dry-run / no-wrap / no-attach / force-wrap / update-packs).
   4. Confirm, then run the install (caplift_setup.run_install) and show output.
 
-Run directly:  python tui.py [--no-arrows]
+Run directly:  python tui.py [--no-arrows] [--theme NAME] [--no-color]
 Or via the installer:  python caplift_setup.py --tui
+
+Themed rendering (themes.py): pixel wordmark header, rounded panels with
+embedded titles, reverse-video selection or numbered lists, status bar.
+Themes: sakura (default), bubblegum, catppuccin, tokyo, omarchy, pika,
+gruvbox.  --theme NAME / TUI_THEME env / --list-themes / --no-color.
 """
 import argparse
 import os
@@ -22,9 +27,39 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import caplift_setup as cs  # noqa: E402
+import themes as T  # noqa: E402
 
 IS_WINDOWS = os.name == "nt"
 NO_ARROWS = False  # set by run() from --no-arrows
+NO_COLOR = False   # set by main() from --no-color
+WIDTH = 100        # every rendered frame stays <= 100 columns
+
+# --- theme state -----------------------------------------------------------
+
+THEME_NAME = T.DEFAULT_THEME
+THEME = T.THEMES[T.DEFAULT_THEME]
+RENDERER = T.Renderer(THEME, "plain")  # safe default; init_theme() rebuilds
+
+
+def init_theme(name=None, no_color=False):
+    """Resolve the active theme + renderer. Never raises."""
+    global THEME_NAME, THEME, RENDERER, NO_COLOR
+    NO_COLOR = no_color
+    if not name:
+        name = os.environ.get("TUI_THEME") or T.DEFAULT_THEME
+    THEME_NAME, THEME = T.get_theme(name)
+    tier = T.detect_tier(force_plain=no_color)
+    RENDERER = T.Renderer(THEME, tier)
+    return THEME_NAME
+
+
+def list_themes():
+    """Print theme names + one-line vibe. Exit 0."""
+    for name in T.THEMES:
+        vibe = T.VIBES.get(name, "")
+        marker = "*" if name == T.DEFAULT_THEME else " "
+        print(f"{marker} {name:<12} {vibe}")
+    print("\n(* = default; set with --theme NAME or TUI_THEME env var)")
 
 
 # --- terminal helpers -------------------------------------------------------
@@ -66,8 +101,22 @@ def clear():
         os.system("clear")
 
 
-def hr(width=64):
-    return "-" * width
+def out(line=""):
+    """Print one line, clipped to the width cap."""
+    print(T.clip(line, WIDTH))
+
+
+def header_lines():
+    """Pixel wordmark + muted subtitle, centered. Plain-safe."""
+    wm = T.wordmark(T.WORDMARK, THEME, RENDERER)
+    lines = T.center_lines(wm, WIDTH)
+    sub = RENDERER.role("muted", "ponzles chat-template packs - CapLift installer")
+    lines.append(T.center_lines([sub], WIDTH)[0])
+    return lines
+
+
+def status(left, right):
+    return T.status_bar(left, right, THEME, WIDTH, RENDERER)
 
 
 # --- generic list selector --------------------------------------------------
@@ -78,19 +127,27 @@ def select(title, items, render, arrows):
     Arrow mode: up/down (or j/k) move, Enter/Space select, q/Esc cancel.
     Number mode: type the number, q cancels."""
     if not items:
-        print(title)
-        print("  (no items)")
+        clear()
+        for ln in header_lines():
+            out(ln)
+        out()
+        for ln in T.panel(title, ["  (no items)"], THEME, WIDTH, RENDERER):
+            out(ln)
+        out(status("no items", "q to cancel"))
         return None
     idx = 0
     while True:
+        clear()
+        for ln in header_lines():
+            out(ln)
+        out()
+        for ln in T.panel(title,
+                          T.render_list(items, idx, THEME, render,
+                                         arrows, WIDTH - 4, RENDERER),
+                          THEME, WIDTH, RENDERER):
+            out(ln)
         if arrows:
-            clear()
-            print(title)
-            print(hr())
-            for i, item in enumerate(items):
-                print(f" {'>' if i == idx else ' '} {render(item, i == idx)}")
-            print(hr())
-            print(" [up/down] move  [Enter] select  [q] cancel")
+            out(status("up/down move", "Enter select - q cancel"))
             key = read_key()
             if key == "up" or key == "k":
                 idx = (idx - 1) % len(items)
@@ -101,11 +158,7 @@ def select(title, items, render, arrows):
             elif key in ("q", "esc"):
                 return None
         else:
-            print(title)
-            print(hr())
-            for i, item in enumerate(items):
-                print(f"  {i + 1}) {render(item, False)}")
-            print(hr())
+            out(status("number mode", "type a number - q cancel"))
             try:
                 choice = input("number to select, q to cancel: ").strip()
             except (EOFError, KeyboardInterrupt):
@@ -128,14 +181,20 @@ def options_screen(opt_items, arrows):
     confirm_label = ">> CONFIRM && RUN << "
     idx = 0  # index into opt_items; len(opt_items) == CONFIRM row
     while True:
+        rows = [f"[{'x' if o['on'] else ' '}] {o['label']}" for o in opt_items]
+        rows.append(confirm_label)
+        clear()
+        for ln in header_lines():
+            out(ln)
+        out()
+        for ln in T.panel("Step 3/3 - Options",
+                          T.render_list(rows, idx, THEME,
+                                        lambda r, sel: r, arrows,
+                                        WIDTH - 4, RENDERER),
+                          THEME, WIDTH, RENDERER):
+            out(ln)
         if arrows:
-            clear()
-            print("Step 3/3 - Options  (Space/Enter toggles, q cancels)")
-            print(hr())
-            for i, o in enumerate(opt_items):
-                print(f" {'>' if i == idx else ' '} [{'x' if o['on'] else ' '}] {o['label']}")
-            print(f" {'>' if idx == len(opt_items) else ' '} {confirm_label}")
-            print(hr())
+            out(status("Space/Enter toggles", "q cancels"))
             key = read_key()
             if key == "up" or key == "k":
                 idx = (idx - 1) % (len(opt_items) + 1)
@@ -148,12 +207,7 @@ def options_screen(opt_items, arrows):
             elif key in ("q", "esc"):
                 return None
         else:
-            print("Step 3/3 - Options")
-            print(hr())
-            for i, o in enumerate(opt_items):
-                print(f"  {i + 1}) [{'x' if o['on'] else ' '}] {o['label']}")
-            print(f"  c) {confirm_label}")
-            print(hr())
+            out(status("number mode", "N/tN toggle - c confirm - q cancel"))
             try:
                 choice = input("number/tN to toggle, c to confirm, q to cancel: ").strip().lower()
             except (EOFError, KeyboardInterrupt):
@@ -187,15 +241,16 @@ def run(arrows=None):
         arrows = sys.stdin.isatty() and not NO_ARROWS
 
     clear()
-    print("=" * 64)
-    print(" ponzles chat-template packs - CapLift installer (TUI)")
-    print("=" * 64)
-    print()
-    print("Wraps an LM Studio GGUF with a ponzles chat-template pack")
-    print("(6-level Reasoning Effort selector) and attaches the Jinja template.")
+    for ln in header_lines():
+        out(ln)
+    out()
+    intro = RENDERER.role("text",
+                          "Wraps an LM Studio GGUF with a ponzles chat-template pack "
+                          "(6-level Reasoning Effort selector) and attaches the Jinja template.")
+    out(T.clip(intro, WIDTH))
     if not arrows:
-        print("(number-input mode: --no-arrows or non-interactive stdin)")
-    print()
+        out(RENDERER.role("muted", "(number-input mode: --no-arrows or non-interactive stdin)"))
+    out()
 
     # Step 1: family
     fam_items = [dict(cs.FAMILIES[k], _key=k) for k in cs.FAMILIES]
@@ -273,12 +328,12 @@ def run(arrows=None):
 
     # Confirm
     print()
-    print(hr())
+    print("-" * WIDTH)
     print("About to run:")
     print(f"  family : {fam['label']}")
     print(f"  model  : {model_key}")
     print("  options: " + (", ".join(k for k, v in opts.items() if v) or "(none)"))
-    print(hr())
+    print("-" * WIDTH)
     try:
         go = input("Proceed? [Y/n]: ").strip().lower()
     except (EOFError, KeyboardInterrupt):
@@ -289,23 +344,34 @@ def run(arrows=None):
 
     # Run
     print()
-    print("=" * 64)
+    print("=" * WIDTH)
     rc = cs.run_install(
         family=fam_key, model_key=model_key,
         dry_run=opts["dry_run"], no_wrap=opts["no_wrap"],
         no_attach=opts["no_attach"], update_packs=opts["update_packs"],
         force_wrap=opts["force_wrap"], verbose=True)
-    print("=" * 64)
+    print("=" * WIDTH)
     print(f"\nDone (exit code {rc}). Restart LM Studio and select the wrapper.")
     return rc
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Interactive TUI for the ponzles CapLift chat-template installer")
     ap.add_argument("--no-arrows", action="store_true",
                     help="force number-input mode (no arrow keys / msvcrt)")
-    args = ap.parse_args()
+    ap.add_argument("--theme", metavar="NAME", default=None,
+                    help="theme name (default: sakura; see --list-themes). "
+                         "TUI_THEME env var is used when --theme is not given")
+    ap.add_argument("--list-themes", action="store_true",
+                    help="list available themes with a one-line vibe and exit")
+    ap.add_argument("--no-color", action="store_true",
+                    help="force plain mode: no ANSI colors (layout kept)")
+    args = ap.parse_args(argv)
+    if args.list_themes:
+        list_themes()
+        return 0
+    init_theme(args.theme, no_color=args.no_color)
     return run(arrows=not args.no_arrows)
 
 

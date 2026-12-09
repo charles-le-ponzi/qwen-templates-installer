@@ -217,6 +217,77 @@ def t_tui():
     return "tui compiles; arrow select + options toggles verified; --help ok"
 
 
+# 11. Feature: --list-themes exits 0 and lists all 7 themes.
+def t_list_themes():
+    r = subprocess.run(
+        [sys.executable, str(ROOT / "tui.py"), "--list-themes"],
+        capture_output=True, text=True, timeout=60,
+        encoding="utf-8", errors="replace",
+    )
+    if r.returncode != 0:
+        raise AssertionError(f"--list-themes exit {r.returncode}: {r.stderr[-200:]}")
+    missing = [n for n in THEMES_ORDER if n not in r.stdout]
+    if missing:
+        raise AssertionError(f"--list-themes missing themes: {missing}")
+    return "--list-themes exit 0, all 7 themes listed"
+
+
+# 12. Feature: every theme renders a frame in plain mode, <= 100 cols.
+def t_theme_render():
+    sys.path.insert(0, str(ROOT))
+    import themes as T
+    import tui
+    maxw = 0
+    for name in THEMES_ORDER:
+        tui.init_theme(name, no_color=True)
+        # header + panel + status bar frame, plain mode
+        frame = []
+        frame.extend(tui.header_lines())
+        frame.append("")
+        frame.extend(T.panel("Step 1/3 - Which template family?",
+                             T.render_list(["a", "b", "c"], 0, tui.THEME,
+                                           lambda it, s: it, False,
+                                           96, tui.RENDERER),
+                             tui.THEME, 100, tui.RENDERER))
+        frame.append(tui.status("step 1/3", "q to cancel"))
+        for ln in frame:
+            w = T.visible_width(ln)
+            if w > 100:
+                raise AssertionError(f"{name}: line width {w} > 100: {ln[:60]!r}")
+            maxw = max(maxw, w)
+            if "\x1b" in ln:
+                raise AssertionError(f"{name}: plain mode emitted ANSI")
+    return f"7 themes render plain, no ANSI, max width {maxw}"
+
+
+# 13. Feature: themes.py imports; THEMES has 7 entries with all roles.
+def t_themes_module():
+    sys.path.insert(0, str(ROOT))
+    import themes as T
+    if len(T.THEMES) != 7:
+        raise AssertionError(f"THEMES has {len(T.THEMES)} entries, expected 7")
+    for name, th in T.THEMES.items():
+        for role in T.REQUIRED_ROLES:
+            if role not in th:
+                raise AssertionError(f"theme {name} missing role {role}")
+        if th["gradient_axis"] not in ("v", "h"):
+            raise AssertionError(f"theme {name} bad gradient_axis")
+        if not isinstance(th["gradient"], list) or not th["gradient"]:
+            raise AssertionError(f"theme {name} bad gradient list")
+        for hx in th["gradient"]:
+            if not (isinstance(hx, str) and hx.startswith("#") and len(hx) == 7):
+                raise AssertionError(f"theme {name} bad gradient hex {hx!r}")
+    # helpers work
+    assert T.visible_width("\x1b[31mred\x1b[0m") == 3
+    assert T.gradient_color(["#000000", "#ffffff"], 0.5) == (128, 128, 128)
+    wm = T.wordmark("PONZLES", T.THEMES["sakura"], T.Renderer(T.THEMES["sakura"], "plain"))
+    assert len(wm) == 5 and all(len(l) <= 100 for l in wm)
+    return "themes.py: 7 themes, all roles present, helpers ok"
+
+
+THEMES_ORDER = ["sakura", "bubblegum", "catppuccin", "tokyo", "omarchy", "pika", "gruvbox"]
+
+
 def main():
     check("compile", t_compile)
     check("dry-run", t_dry_run)
@@ -228,6 +299,9 @@ def main():
     check("help-text", t_help)
     check("run-install", t_run_install)
     check("tui", t_tui)
+    check("list-themes", t_list_themes)
+    check("theme-render", t_theme_render)
+    check("themes-module", t_themes_module)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
