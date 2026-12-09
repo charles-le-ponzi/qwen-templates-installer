@@ -14,7 +14,11 @@ if not defined PY where py >nul 2>nul && (
     py -3 -c "import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)" >nul 2>nul && set "PY=py -3"
 )
 if not defined PY goto nopython
-%PY% caplift_setup.py %*
+if "%~1"=="" (
+    %PY% tui.py
+) else (
+    %PY% caplift_setup.py %*
+)
 set "RC=%ERRORLEVEL%"
 echo.
 pause
