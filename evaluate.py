@@ -321,6 +321,61 @@ def t_mascots():
     return "8 mascots: <=12 rows, <=40 cols, plain-safe, center within 100"
 
 
+# 15. Feature: selection-cursor rendering contract (commit 32de50c).
+#     The selected row is a '▸' cursor + bold accent text — NOT a full-width
+#     reverse-video bar (old code wrapped the padded row in selected_bg bg).
+#     Arrow mode: exactly one '▸' across the list, on the selected row only,
+#     rendered bold+accent in truecolor, no background SGR anywhere (no
+#     reverse-video bar, no stray bg). Number mode: '1) 2) 3)', no '▸'.
+#     Width: every row <= 100 cols (visible_width) for all 8 themes.
+def t_selection_render():
+    import re
+    sys.path.insert(0, str(ROOT))
+    import themes as T
+    items = ["alpha", "beta", "gamma"]
+    fn = lambda it, sel: it
+    for name in THEMES_ORDER:
+        th = T.THEMES[name]
+        # --- arrow mode: selected row starts with the cursor, unselected
+        #     rows have two leading spaces and no cursor anywhere.
+        plain = T.render_list(items, 1, th, fn, True, 100,
+                              T.Renderer(th, "plain"))
+        assert len(plain) == 3, f"{name}: expected 3 rows"
+        assert plain[1].startswith("\u25b8"), f"{name}: selected row lacks leading cursor: {plain[1]!r}"
+        for j, item in ((0, "alpha"), (1, "beta"), (2, "gamma")):
+            assert item in plain[j], f"{name}: row {j} missing text {item!r}: {plain[j]!r}"
+        for j in (0, 2):
+            assert "\u25b8" not in plain[j], f"{name}: unselected row has cursor: {plain[j]!r}"
+            assert plain[j].startswith("  "), f"{name}: unselected row lacks leading indent: {plain[j]!r}"
+        joined = "".join(plain)
+        assert joined.count("\u25b8") == 1, f"{name}: expected exactly 1 cursor, got {joined.count(chr(0x25b8))}"
+        # --- truecolor: bold + accent fg on the selected row; NO bg SGR on
+        #     any row (the old full-width reverse-video bar used 48;2;...).
+        tc = T.render_list(items, 1, th, fn, True, 100,
+                           T.Renderer(th, "truecolor"))
+        sel = tc[1]
+        assert sel.startswith("\x1b[38;2;"), f"{name}: cursor not accent-colored: {sel!r}"
+        assert "\x1b[1m" in sel and "\x1b[0m" in sel, f"{name}: selected row not bold-wrapped"
+        assert re.search(r"\x1b\[48[0-9;]*m", "".join(tc)) is None, \
+            f"{name}: background SGR present (reverse-video bar regression)"
+        for j in (0, 2):
+            assert "\x1b[1m" not in tc[j], f"{name}: unselected row bolded: {tc[j]!r}"
+        # --- number mode: accent 'N)' per row, text color after, no cursor.
+        nums = T.render_list(items, 1, th, fn, False, 100,
+                             T.Renderer(th, "truecolor"))
+        joined_nums = "".join(nums)
+        for n in (1, 2, 3):
+            assert f"{n})" in joined_nums, f"{name}: missing '{n})' in number mode"
+        assert "\u25b8" not in joined_nums, f"{name}: cursor leaked into number mode"
+        # --- width: every row <= 100 visible cols in both modes.
+        for mode_rows in (plain, tc, nums):
+            for ln in mode_rows:
+                w = T.visible_width(ln)
+                if w > 100:
+                    raise AssertionError(f"{name}: row width {w} > 100: {ln[:60]!r}")
+    return "8 themes x arrow/number: cursor once, no bg SGR, bold accent, <=100 cols"
+
+
 THEMES_ORDER = ["sakura", "bubblegum", "catppuccin", "tokyo", "omarchy", "pika", "gruvbox", "qwen4"]
 
 
@@ -339,6 +394,7 @@ def main():
     check("theme-render", t_theme_render)
     check("themes-module", t_themes_module)
     check("mascots", t_mascots)
+    check("selection-render", t_selection_render)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
