@@ -376,6 +376,44 @@ def t_selection_render():
     return "8 themes x arrow/number: cursor once, no bg SGR, bold accent, <=100 cols"
 
 
+# 16. Feature: every theme keeps WCAG-AA contrast where text lives.
+#     The text role is the workhorse of every list row; if it drops below
+#     WCAG AA normal-text contrast (4.5:1), the theme becomes hard to read.
+#     The accent role carries the selection cursor and the status bar — same
+#     floor. Muted, title and border are secondary (>= 3:1). Mascot art and
+#     gradients are decorative (not checked here).
+def _wcag_lum(hexv):
+    def chan(c):
+        c /= 255.0
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (int(hexv[i:i + 2], 16) for i in (1, 3, 5))
+    return 0.2126 * chan(r) + 0.7152 * chan(g) + 0.0722 * chan(b)
+
+
+def _contrast_ratio(hex_a, hex_b):
+    la, lb = _wcag_lum(hex_a), _wcag_lum(hex_b)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def t_text_contrast():
+    sys.path.insert(0, str(ROOT))
+    import themes as T
+    worst = 99.0
+    for name in THEMES_ORDER:
+        th = T.THEMES[name]
+        for role, floor in (("text", 4.5), ("accent", 4.5),
+                            ("muted", 3.0), ("title", 3.0), ("border", 3.0)):
+            ratio = _contrast_ratio(th[role], th["bg"])
+            if ratio < floor:
+                raise AssertionError(
+                    f"{name}: {role} {th[role]} on bg {th['bg']} = "
+                    f"{ratio:.2f}:1 < {floor}:1")
+            worst = min(worst, ratio)
+    return ("text/accent>=4.5:1, muted/title/border>=3:1 on bg "
+            f"(worst {worst:.2f}:1)")
+
+
 THEMES_ORDER = ["sakura", "bubblegum", "catppuccin", "tokyo", "omarchy", "pika", "gruvbox", "qwen4"]
 
 
@@ -395,6 +433,7 @@ def main():
     check("themes-module", t_themes_module)
     check("mascots", t_mascots)
     check("selection-render", t_selection_render)
+    check("text-contrast", t_text_contrast)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

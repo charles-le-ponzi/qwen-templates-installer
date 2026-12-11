@@ -67,7 +67,7 @@ THEMES = {
         ],
     },
     "tokyo": {
-        "bg": "#1a1b26", "panel": "#16161e", "border": "#545c7e",
+        "bg": "#1a1b26", "panel": "#16161e", "border": "#5f6993",
         "title": "#bb9af7", "accent": "#7aa2f7",
         "selected_bg": "#7aa2f7", "selected_fg": "#1a1b26",
         "text": "#c0caf5", "muted": "#a9b1d6",
@@ -84,7 +84,7 @@ THEMES = {
         ],
     },
     "omarchy": {
-        "bg": "#111318", "panel": "#111318", "border": "#3a3f4d",
+        "bg": "#111318", "panel": "#111318", "border": "#626b80",
         "title": "#b7a5f7", "accent": "#b9f27c",
         "selected_bg": "#b9f27c", "selected_fg": "#111318",
         "text": "#c8ccd8", "muted": "#6b7280",

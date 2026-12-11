@@ -13,6 +13,49 @@ Leaderboard:
 | 001 | feature/content | 100 | 100 | - | 100 | KEEP (evaluator 8/8, ratio 1.499) |
 | 002 | feature/content | 100 | 100 | - | 100 | KEEP (evaluator 10/10, ratio 1.412) |
 
+## Round 007 — 2026-12-11 — harden/evaluator (WCAG contrast check)
+### Changed
+- evaluate.py: +1 check `t_text_contrast` (check 16), total 16. WCAG relative
+  luminance + contrast ratio; every theme's text/accent roles must be >= 4.5:1
+  on bg, muted/title/border >= 3:1. Mascot/gradient roles exempt (decorative).
+- themes.py: tokyo border #545c7e -> #5f6993 (was 2.61:1, below 3:1 floor);
+  omarchy border #3a3f4d -> #626b80 (was 1.77:1). Both still read as the same
+  cool-slate accent; only lightness raised. All other themes passed unchanged.
+- previews/: regenerated all 16 files (border changes visible in tokyo/omarchy).
+### Verified
+- python evaluate.py (HF_TOKEN unset) -> SCORE: 100 (16/16), exit 0.
+- New check fails correctly on the old borders (verified before fix: tokyo
+  2.61:1, omarchy 1.77:1 both raised AssertionError).
+- python preview.py -> 8 themes x {.txt,.html} rewritten, max width 100 each.
+- Gate: snapshot .rounds/007, check ratio 1.000, VERDICT: KEEP.
+### NOT verified
+- Live-terminal visual of the two new borders (preview HTML only; the change
+  is two hex values, programmatic contrast check is the evidence).
+- The contrast formula itself (WCAG 2.x sRGB) not cross-checked against an
+  external calculator; implementation is the standard textbook one.
+### Top-10 worst problems (carry forward, updated)
+1. No live-terminal visual QA of colored output (tiers verified programmatically only).
+2. Wordmark is fixed 5x5 font — words >19 chars exceed 100 cols; caller must fall back.
+3. clear() still shells out to cls/clear per frame (flicker); no alternate-screen.
+4. Theme choice is not persisted (no config file); must pass flag/env each run.
+5. Number-mode 'invalid choice' prints below the frame without a redraw.
+6. Mascots are static block art; no animation or per-theme color variation.
+7. previews/ dir untracked decision still open (evidence PNGs are tracked).
+8. evaluate.py token-loading check fails whenever HF_TOKEN is set in env
+   (check isolates itself; ambient env still affects dry-run paths).
+9. Skill bundled themes.py is a copy — drift risk; 8 themes repo vs 7 bundled.
+10. Selected-row contrast depends on accent fg only; floor now pinned at 4.5:1
+    by check 16 (qwen4 5.11:1 is the current worst).
+### Lessons
+- An evaluator check is only as good as the first thing it fails on: write it,
+  run it against current state, and let it surface real defects (two borders)
+  before committing to a green suite.
+- Decorative roles (mascot, gradient stops, borders-as-art) need a different
+  floor than text roles; one blanket 4.5:1 rule would have failed valid themes.
+### Scores
+- Correctness 100 · Robustness 100 · Perf - · UX 100 (parent: evaluator 16/16
+  after contrast check + 2 border fixes; gate ratio 1.000; verdict KEEP)
+
 ## TUI theme campaign (2026-12-08)
 
 ### Kickoff (controller's calls, recorded)
