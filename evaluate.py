@@ -10,6 +10,7 @@ sandboxed end-to-end test of the template-attach feature. The installer is
 never run against the real LM Studio directory here (dry-run only).
 """
 import json
+import os
 import py_compile
 import subprocess
 import sys
@@ -414,6 +415,52 @@ def t_text_contrast():
             f"(worst {worst:.2f}:1)")
 
 
+# 17. Feature: theme choice persists across runs. save_theme() writes a valid
+#     name; load_saved_theme() reads it back; init_theme() picks it up when
+#     neither --theme nor TUI_THEME is given; an explicit --theme overrides
+#     both the saved file and the env var; garbage in the file is ignored.
+def t_theme_persist():
+    sys.path.insert(0, str(ROOT))
+    import tui
+    import themes as T
+    saved_local = os.environ.get("LOCALAPPDATA")
+    saved_env = os.environ.pop("TUI_THEME", None)
+    orig_path = tui._config_path
+    with tempfile.TemporaryDirectory() as td:
+        fake = os.path.join(td, "theme.txt")
+        tui._config_path = lambda: fake
+        try:
+            # save + load round-trip
+            assert tui.save_theme("qwen4") is True
+            assert tui.load_saved_theme() == "qwen4"
+            # invalid names are refused
+            assert tui.save_theme("nope") is False
+            assert tui.load_saved_theme() == "qwen4"
+            # garbage file is ignored, not crashed on
+            with open(fake, "w", encoding="utf-8") as fh:
+                fh.write("definitely-not-a-theme\n")
+            assert tui.load_saved_theme() is None
+            # init_theme picks up the saved theme
+            tui.save_theme("tokyo")
+            assert tui.init_theme(None, no_color=True) == "tokyo"
+            # env var beats the saved file
+            os.environ["TUI_THEME"] = "pika"
+            assert tui.init_theme(None, no_color=True) == "pika"
+            # explicit --theme beats the env var
+            assert tui.init_theme("gruvbox", no_color=True) == "gruvbox"
+            # missing file -> None, no crash; default fallback
+            os.environ.pop("TUI_THEME", None)
+            os.unlink(fake)
+            assert tui.load_saved_theme() is None
+            assert tui.init_theme(None, no_color=True) == T.DEFAULT_THEME
+        finally:
+            tui._config_path = orig_path
+            os.environ.pop("TUI_THEME", None)
+            if saved_env is not None:
+                os.environ["TUI_THEME"] = saved_env
+    return "save/load round-trip, precedence (--theme > env > file > default), garbage-safe"
+
+
 THEMES_ORDER = ["sakura", "bubblegum", "catppuccin", "tokyo", "omarchy", "pika", "gruvbox", "qwen4"]
 
 
@@ -434,6 +481,7 @@ def main():
     check("mascots", t_mascots)
     check("selection-render", t_selection_render)
     check("text-contrast", t_text_contrast)
+    check("theme-persist", t_theme_persist)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

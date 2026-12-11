@@ -15,9 +15,12 @@ Run directly:  python tui.py [--no-arrows] [--theme NAME] [--no-color]
 Or via the installer:  python caplift_setup.py --tui
 
 Themed rendering (themes.py): pixel wordmark header, rounded panels with
-embedded titles, reverse-video selection or numbered lists, status bar.
-Themes: sakura (default), bubblegum, catppuccin, tokyo, omarchy, pika,
+embedded titles, '▸' cursor + bold accent selection or numbered lists, status
+bar. Themes: sakura (default), bubblegum, catppuccin, tokyo, omarchy, pika,
 gruvbox, qwen4.  --theme NAME / TUI_THEME env / --list-themes / --no-color.
+Theme choice persists: last successful --theme is saved to
+%LOCALAPPDATA%/qwen-templates-installer/theme.txt (or ~/.config/...) and
+restored on the next run unless --theme/TUI_THEME overrides it.
 """
 import argparse
 import os
@@ -46,11 +49,52 @@ def init_theme(name=None, no_color=False):
     global THEME_NAME, THEME, RENDERER, NO_COLOR
     NO_COLOR = no_color
     if not name:
-        name = os.environ.get("TUI_THEME") or T.DEFAULT_THEME
+        name = os.environ.get("TUI_THEME") or load_saved_theme() or T.DEFAULT_THEME
     THEME_NAME, THEME = T.get_theme(name)
     tier = T.detect_tier(force_plain=no_color)
     RENDERER = T.Renderer(THEME, tier)
     return THEME_NAME
+
+
+def _config_path():
+    """Where the persisted theme name lives. Never raises."""
+    try:
+        if os.name == "nt":
+            base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+            return os.path.join(base, "qwen-templates-installer", "theme.txt")
+        base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+        return os.path.join(base, "qwen-templates-installer", "theme.txt")
+    except Exception:
+        return None
+
+
+def load_saved_theme():
+    """Return the persisted theme name, or None. Never raises."""
+    path = _config_path()
+    if not path:
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            name = fh.read().strip().lower()
+        return name if name in T.THEMES else None
+    except Exception:
+        return None
+
+
+def save_theme(name):
+    """Persist a valid theme name. Returns True on success. Never raises."""
+    if name not in T.THEMES:
+        return False
+    path = _config_path()
+    if not path:
+        return False
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(name + "\n")
+        return True
+    except Exception:
+        return False
 
 
 def list_themes():
@@ -376,6 +420,8 @@ def main(argv=None):
         list_themes()
         return 0
     init_theme(args.theme, no_color=args.no_color)
+    if args.theme:
+        save_theme(args.theme)  # persist explicit choice for next run
     return run(arrows=not args.no_arrows)
 
 

@@ -13,6 +13,54 @@ Leaderboard:
 | 001 | feature/content | 100 | 100 | - | 100 | KEEP (evaluator 8/8, ratio 1.499) |
 | 002 | feature/content | 100 | 100 | - | 100 | KEEP (evaluator 10/10, ratio 1.412) |
 
+## Round 008 — 2026-12-11 — feature/content (theme persistence)
+### Changed
+- tui.py: theme choice now persists. `_config_path()` -> %LOCALAPPDATA%/
+  qwen-templates-installer/theme.txt (Windows) or $XDG_CONFIG_HOME/... 
+  (elsewhere). `save_theme(name)` writes a valid name (refuses invalid,
+  never raises); `load_saved_theme()` reads it back (garbage -> None).
+  Resolution order: --theme flag > TUI_THEME env > saved file > default.
+  `main()` saves on explicit --theme. Docstring corrected: selection is now
+  '▸' cursor + bold accent (was stale 'reverse-video'), persistence noted.
+- evaluate.py: +1 check `t_theme_persist` (check 17), total 17. Round-trip,
+  invalid-name refusal, garbage-file safety, full precedence chain, missing
+  file -> default. +import os (was missing; LSP caught it).
+### Verified
+- python evaluate.py (HF_TOKEN unset) -> SCORE: 100 (17/17), exit 0.
+- Precedence chain exercised end-to-end in the check (flag > env > file >
+  default), including the env-leak bug the first draft had (test caught it:
+  TUI_THEME set in one step leaked into the next assertion).
+- Gate: snapshot .rounds/008, check ratio 1.019, VERDICT: KEEP.
+### NOT verified
+- Real interactive run (arrow keys through the real TUI with persistence on)
+  — headless monkeypatched checks only; no pty session this round.
+- XDG path on a real Linux box (code path written, exercised only on Windows
+  layout; the fallback branch is untested here).
+- What happens when LOCALAPPDATA is unwritable (save_theme returns False,
+  untested against a real permission error).
+### Top-10 worst problems (carry forward, updated)
+1. No live-terminal visual QA of colored output (tiers verified programmatically only).
+2. Wordmark is fixed 5x5 font — words >19 chars exceed 100 cols; caller must fall back.
+3. clear() still shells out to cls/clear per frame (flicker); no alternate-screen.
+4. ~~Theme choice is not persisted~~ FIXED this round (check 17 pins it).
+5. Number-mode 'invalid choice' prints below the frame without a redraw.
+6. Mascots are static block art; no animation or per-theme color variation.
+7. previews/ dir untracked decision still open (evidence PNGs are tracked).
+8. evaluate.py token-loading check fails whenever HF_TOKEN is set in env
+   (check isolates itself; ambient env still affects dry-run paths).
+9. Skill bundled themes.py is a copy — drift risk; 8 themes repo vs 7 bundled.
+10. Selected-row contrast floor pinned at 4.5:1 by check 16 (qwen4 5.11:1 worst).
+### Lessons
+- A test that mutates env must pop the var before the next assertion or the
+  leak becomes a false failure — the precedence test caught exactly this.
+- Persistence checks should monkeypatch the path resolver, not the real
+  config dir, so the suite never writes to the user's actual profile.
+### Scores
+- Correctness 100 · Robustness 100 · Perf - · UX 100 (parent: evaluator 17/17
+  after persistence feature + check; gate ratio 1.019; verdict KEEP)
+
+## TUI theme campaign (2026-12-08)
+
 ## Round 007 — 2026-12-11 — harden/evaluator (WCAG contrast check)
 ### Changed
 - evaluate.py: +1 check `t_text_contrast` (check 16), total 16. WCAG relative
@@ -56,8 +104,6 @@ Leaderboard:
 - Correctness 100 · Robustness 100 · Perf - · UX 100 (parent: evaluator 16/16
   after contrast check + 2 border fixes; gate ratio 1.000; verdict KEEP)
 
-## TUI theme campaign (2026-12-08)
-
 ### Kickoff (controller's calls, recorded)
 - Research + design spec live in the PRIVATE repo H:\HermesWorkspace\tui-design-specs
   (docs/tui-research.md, docs/design-spec.md) — pushed as 0c3e08d and 66c336c.
@@ -68,104 +114,6 @@ Leaderboard:
 - Hard rules: never run the real installer against LM Studio (dry-run only);
   never touch caplift_setup.py behavior; one child/round serial.
 - Evaluator baseline before campaign: SCORE 100 (10/10).
-
-## Round 005 — 2026-12-09 — feature/content
-### Changed
-- themes.py: added 8th theme "qwen4" (after gruvbox) — Qwen brand violet on
-  deep indigo-black: bg/panel #0a0814, border #615ced (raw brand), title
-  #a4a2f4, accent #7571f2 (brand lifted to 70% lightness; raw #615ced fails
-  4.5:1 on bg at 4.03 raw, #7571f2 measures 5.11:1), selected_bg #615ced /
-  selected_fg #0a0814, text #e7e5f4, muted #7d78a3, success #34d399, error
-  #fb7185, warning #fbbf24; gradient = official Qwen brand ramp sampled at 4
-  stops [#615ced, #8884f1, #a4a2f4, #d2d0f9], axis "h" so the wordmark runs
-  brand→pale like the logo lockup; deco "✦ ⌖" (\u2726 \u2316); mascot = Qwen
-  pinwheel mark (3 rounded blades + tail), 7 rows x 15 cols, \u escapes per
-  house style. Added VIBES entry. DEFAULT_THEME stays "sakura".
-- evaluate.py: THEMES_ORDER += "qwen4"; theme count 7→8 in t_list_themes,
-  t_theme_render, t_themes_module, t_mascots (comments + detail strings).
-  All other checks untouched.
-- tui.py: module docstring theme list line updated to include qwen4 (docstring
-  only — no behavior change). NOTE: the brief said README.md, but README.md
-  has no theme-list line; the line lives in tui.py's docstring, so that is
-  where it was updated.
-- previews/: regenerated all 16 files via preview.py; qwen4.txt + qwen4.html
-  added (max width 100). Screenshot evidence saved to previews/evidence/qwen4.png.
-### Verified
-- python evaluate.py (HF_TOKEN unset) → SCORE: 100 (14/14 checks); with the
-  shell's HF_TOKEN set → 93 (13/14), only token-loading fails (pre-existing
-  env quirk, see problems).
-- python tui.py --list-themes → exit 0, all 8 themes + vibe lines, qwen4
-  listed, default marker still on sakura.
-- python tui.py --theme qwen4 --no-color --list-themes → exit 0, same list.
-- printf '2\n1\n1\nc\nn\n' | python tui.py --theme qwen4 --no-arrows --no-color
-  → exit 0, reached "Proceed? [Y/n]" then cancelled; output file: zero ANSI,
-  max width 100, 119 lines; pinwheel mascot visible in header.
-- Plain-mode render of qwen4 (header+panel+status): no \x1b, max width 100,
-  layout intact; mascot rows 7x15.
-- 80-col simulation: all 8 themes x plain/truecolor, worst width 80, no overflow.
-- Gradient spot-check qwen4 h-axis: t=0 → #615ced, t=1 → #d2d0f9 (exact);
-  t=0.5 → #9693f2 (linear interp between stops).
-- Contrast ratios (WCAG): accent #7571f2 on bg 5.11:1 (passes 4.5), border
-  #615ced raw 4.03:1 (fails — why accent is lifted), title 8.56:1, text
-  15.99:1, muted 4.81:1, selected_fg on selected_bg 4.03:1.
-- python preview.py → 8 themes written, qwen4.txt/qwen4.html exist, max width 100.
-- previews/qwen4.txt glances: mascot reads as a pinwheel (rounded blades +
-  tail), deco ✦/⌖ frame the status bar.
-- Browser visual evidence: opened previews/qwen4.html in a real browser,
-  screenshot saved to previews/evidence/qwen4.png. Wordmark gradient runs
-  brand-violet→pale left-to-right across PONZLES; panel borders render in
-  brand violet #615ced with bold title; pinwheel mascot renders in accent
-  violet below the subtitle; status bar shows "✦ step 1/3 - family ─── up/down
-  move - Enter select - q cancel ⌖" full-width on the #0a0814 background.
-### NOT verified
-- Live arrow-key session driven by a human in a real Windows Terminal (msvcrt
-  path + VT colors on screen); only headless/monkeypatched and piped runs.
-- 256/16-color tiers for qwen4: not exercised this round (engine unchanged,
-  verified for other themes in rounds 003/004); qwen4's violet may map to a
-  slightly different hue at those tiers.
-- The selected-row highlight in previews/qwen4.html is NOT visually confirmed
-  (see problem #1 — it is broken engine-wide for panel==bg themes); the
-  reverse-video selection itself was verified programmatically in prior rounds.
-- Mascot glyphs (▗▟█▙▖▝▌▘▀) not visually confirmed on a real cp1252 console;
-  only in browser HTML + plain .txt.
-- previews/evidence/qwen4.png viewed by the agent in-browser, not by a human.
-### Visual evidence
-- previews/evidence/qwen4.png — wordmark gradient runs violet→pale left to
-  right; panel border + bold title render in brand violet on indigo-black;
-  pinwheel mascot (3 blades + tail) renders in accent violet centered under
-  the subtitle; status bar full-width with ✦ left / ⌖ right deco glyphs.
-### Top-10 worst problems (still visible)
-1. Renderer._cache is keyed by hex only, so fg and bg codes for the same hex
-   collide: when panel==bg (pika, qwen4) the selected-row background renders
-   as foreground — selection highlight invisible in arrow mode (first seen:
-   round 005; pre-existing engine bug, affects pika too, not fixed — out of scope).
-2. No live-terminal visual QA of colored output (tiers verified programmatically only).
-3. Wordmark is fixed 5x5 font — words >19 chars exceed 100 cols; caller must
-   fall back (not implemented for arbitrary strings).
-4. clear() still shells out to cls/clear per frame (flicker); no alternate-screen.
-5. Theme choice is not persisted (no config file); must pass flag/env each run.
-6. Number-mode 'invalid choice' prints below the frame without a redraw.
-7. Mascots are static block art; no animation or per-theme color variation
-   beyond the single accent role.
-8. previews/ dir is untracked and not in .gitignore — parent must decide.
-9. evaluate.py token-loading check fails whenever HF_TOKEN is set in the
-   environment (env var takes precedence over --env-file in load_token) —
-   evaluator is environment-sensitive (first seen: round 005).
-10. Skill bundled themes.py is a copy — drift risk; now 8 themes in repo vs 7
-    bundled (first seen: round 004, widened this round).
-### Lessons
-- Renderer._cache must key on (hex, role-kind) not hex alone — any theme with
-  panel==bg silently loses its selection highlight; check previews/*.html for
-  background-color spans when adding a theme.
-- The brief's "README theme list line" actually lives in tui.py's docstring;
-  verify doc locations before editing.
-- evaluate.py is environment-sensitive: run it with HF_TOKEN unset for a clean
-  14/14, or expect the token-loading check to fail.
-- Brand colors often fail 4.5:1 on dark bg (raw #615ced = 4.03); lift lightness
-  for text roles, keep raw brand for borders/deco where contrast is decorative.
-### Scores
-- Correctness 100 · Robustness 100 · Perf - · UX 100 (parent: evaluator 14/14
-  after env-isolation fix; gate ratio 1.053; verdict KEEP, commit 1125701)
 
 ## Round 006 — 2026-12-10 — harden/evaluator (selection-cursor check)
 ### Changed
