@@ -96,6 +96,49 @@ Leaderboard:
 - Correctness 100 · Robustness 100 · Perf - · UX 100 (parent: evaluator 17/17;
   gate ratio 1.001; verdict KEEP)
 
+## Round 010 — 2026-12-12 — polish/UX (previews regenerated + visual review)
+### Changed
+- previews/: all 16 files regenerated via preview.py (byte-identical to the
+  008-era output — no code changed, confirming determinism).
+- previews/evidence/: added sakura-full.png, qwen4-full.png, tokyo-full.png —
+  full-frame 1000px browser captures at 100-col viewport (the round-006
+  cursor shots were viewport-clipped; these show the complete frame incl.
+  status bar and panel right edge).
+- Visual review (session 'tui-themes', reused per skill rule): sakura — pink
+  gradient wordmark, blossom mascot, ▸ cursor + bold accent row 1, rounded
+  panel complete, status bar 'q cancels ✦'. qwen4 — violet brand ramp,
+  pinwheel mascot on indigo, borders/cursor intact. tokyo — blue/teal
+  gradient, desk mascot, borders clearly visible (round-007 lift holds).
+  No defects found; no code changes needed this round.
+### Verified
+- python .rsidd/evaluate.py (HF_TOKEN unset) -> SCORE: 100 (17/17), exit 0.
+- python preview.py -> 8 themes x {.txt,.html}, max width 100 each.
+- Gate: snapshot .rsidd/rounds/010, ratio 1.000, test-cmd PASSED, VERDICT: KEEP.
+- Visual: 3 full-frame screenshots reviewed (what-was-seen above).
+### NOT verified
+- The other 5 themes not screenshotted this round (programmatically covered
+  by checks 12-16; sakura/qwen4/tokyo are the representative set).
+- Live Windows Terminal rendering (browser HTML evidence only).
+### Top-10 worst problems (carry forward)
+1. No live-terminal visual QA of colored output (tiers verified programmatically only).
+2. Wordmark is fixed 5x5 font — words >19 chars exceed 100 cols; caller must fall back.
+3. clear() still shells out to cls/clear per frame (flicker); no alternate-screen.
+4. Number-mode 'invalid choice' prints below the frame without a redraw.
+5. Mascots are static block art; no animation or per-theme color variation.
+6. previews/ dir untracked decision still open (evidence PNGs are tracked).
+7. evaluate.py token-loading check fails whenever HF_TOKEN is set in env
+   (check isolates itself; ambient env still affects dry-run paths).
+8. Skill bundled themes.py is a copy — drift risk; 8 themes repo vs 7 bundled.
+9. Selected-row contrast floor pinned at 4.5:1 by check 16 (qwen4 5.11:1 worst).
+10. Evaluator location is load-bearing: moving .rsidd/evaluate.py again breaks
+    ROOT resolution (round 009 was exactly this).
+### Lessons
+- Regenerating previews with unchanged code is a determinism check: identical
+  bytes means the renderer has no hidden state or timestamp leakage.
+### Scores
+- Correctness 100 · Robustness 100 · Perf - · UX 100 (parent: evaluator 17/17;
+  gate ratio 1.000; verdict KEEP; 3 full-frame screenshots reviewed)
+
 ## TUI theme campaign (2026-12-08)
 
 ## Round 006 — 2026-12-10 — harden/evaluator (selection-cursor check)
