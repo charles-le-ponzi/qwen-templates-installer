@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Evaluator for the qwen-templates-installer project.
 
-Scores the current state 0-100. Stdlib only. Run from the repo root:
+Scores the current state 0-100. Stdlib only. Run from anywhere:
 
-    python evaluate.py
+    python .rsidd/evaluate.py
 
 Checks are objective: compile, dry-run, unit tests of pure functions, and a
 sandboxed end-to-end test of the template-attach feature. The installer is
@@ -17,7 +17,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+# This file lives in <repo>/.rsidd/; the project files are one level up.
+ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "caplift_setup.py"
 
 results = []  # (name, passed, detail)
@@ -41,6 +42,7 @@ def t_compile():
 #    Pin a model-key so the check never depends on how many models are
 #    installed (an empty list would otherwise hit the interactive menu).
 def t_dry_run():
+    sys.path.insert(0, str(ROOT))
     import caplift_setup as cs
     lms = cs.find_lms()
     key = None
