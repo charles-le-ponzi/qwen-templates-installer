@@ -257,3 +257,67 @@ Leaderboard:
 ### Scores
 - Correctness 100 · Robustness 100 · Perf - · UX 100 (parent: evaluator 18/18,
   gate test-cmd PASSED, verdict KEEP)
+
+## Round 003 (v2 CLI round 003) — 2026-12-13 — feature: alternate-screen-buffer TUI pattern (research round)
+### Changed
+- Research: canonical full-screen TUI pattern (vim/htop/less): ESC[?1049h
+  enter alt screen (scrollback preserved) + ESC[?25l hide cursor on start;
+  frames repaint with ESC[2J ESC[H instead of shelling out to cls/clear;
+  ESC[?25h + ESC[?1049l on EVERY exit path (normal, SystemExit, exception,
+  Ctrl-C, atexit). Sources: dvrd.io TUI-from-scratch, agentty maya
+  foundations, ansicode DECSET-1049 notes.
+- tui.py: enter_screen()/leave_screen() with exact sequence pairs, guarded
+  by _screen_allowed() (stdout.isatty() AND tier != plain AND not NO_COLOR);
+  clear() is now a single flushed ANSI write gated on _SCREEN_ACTIVE (no
+  more os.system cls/clear — top problem #3 FIXED); run() split into a
+  guarded wrapper (enter -> try/_run -> except KeyboardInterrupt: 130 ->
+  finally: leave) + _run(); post-TUI messages deferred to main() so they
+  land on the main buffer after cleanup. atexit-registered idempotent
+  leave_screen as crash fallback.
+- .rsidd/evaluate.py: +check 19 `alt-screen-pattern` (exact bytes on/off,
+  idempotent leave, os.system monkeypatched-to-raise, static try/finally +
+  atexit checks). Total 19 checks.
+### Verified
+- env -u HF_TOKEN python .rsidd/evaluate.py -> SCORE: 100 (19/19), exit 0
+  (parent re-ran independently).
+- Parent headless smoke: echo q | tui.py --no-arrows --no-color -> exit 0,
+  0 ESC bytes, no traceback, 'cancelled.' last (parent re-ran this too).
+- grep: no os.system remains in tui.py.
+- Child also ran a real winpty PTY session: first bytes exactly
+  \x1b[?1049h\x1b[?25l, 2 frame clears, then \x1b[?25h\x1b[?1049l, then
+  'cancelled.' on the main buffer; exception + KeyboardInterrupt cleanup
+  paths exercised.
+- Gate: snapshot .rsidd/rounds/013 (taken post-work again — see lesson),
+  ratio 1.000, test-cmd PASSED, KEEP. Pre-work state safe in git (a489407).
+### NOT verified
+- Live Windows Terminal visual rendering (sequence bytes verified via PTY,
+  not eyeballed).
+- A real Ctrl-C keypress (KeyboardInterrupt path verified by injection).
+- atexit fallback under an actual os._exit-style crash.
+- Full live install flow through the TUI with a real model.
+### Top-10 worst problems (carry forward)
+1. No live-terminal visual QA of colored output (tiers verified programmatically only).
+2. Wordmark is fixed 5x5 font — words >19 chars exceed 100 cols; caller must fall back.
+3. ~~clear() shells out to cls/clear per frame~~ FIXED this round (alt screen
+   + ANSI clear; check 19 pins it). Diff-rendering (only redraw changed
+   cells) is the natural NEXT step if flicker ever matters.
+4. Mascots are static block art; no animation or per-theme color variation.
+5. previews/ dir untracked decision still open (evidence PNGs are tracked).
+6. evaluate.py token-loading check fails whenever HF_TOKEN is set in env
+   (check isolates itself; ambient env still affects dry-run paths).
+7. Skill bundled themes.py is a copy — drift risk; repo now 9 themes.
+8. Selected-row contrast floor pinned at 4.5:1 by check 16.
+9. Evaluator location is load-bearing: moving .rsidd/evaluate.py again breaks
+   ROOT resolution (round 009 was exactly this).
+10. Number-mode error line grows the panel by one row when present (frame
+    height varies with LAST_ERROR) — cosmetic, acceptable.
+### Lessons
+- Gate every ANSI escape on an active-screen flag and pin BOTH directions
+  (on emits exact bytes, off emits nothing) — the first draft leaked
+  ESC[2J into piped output and only the byte-clean smoke test caught it.
+- Snapshot BEFORE the work, right after `rsidd round` — done twice post-work
+  now (rounds 002, 003); the ratio gate is meaningless without a pre-work
+  baseline. Fix starting round 004.
+### Scores
+- Correctness 100 · Robustness 100 · Perf - · UX 100 (parent: evaluator 19/19,
+  gate test-cmd PASSED, verdict KEEP)

@@ -59,6 +59,30 @@
       "not_verified": [],
       "commit": null,
       "started_at": "2026-12-13T05:11:40"
+    },
+    {
+      "id": 3,
+      "job": "feature: alternate-screen-buffer pattern (1049h/l + cursor hide/show + ANSI clear) replaces cls/clear shell-out; cleanup on every exit path",
+      "scope": [
+        "tui.py",
+        ".rsidd/evaluate.py"
+      ],
+      "intent": {
+        "planned_files": [
+          "tui.py",
+          ".rsidd/evaluate.py"
+        ]
+      },
+      "snapshot": null,
+      "verdict": "KEEP",
+      "scores": {
+        "ux": 100.0,
+        "total": 100.0
+      },
+      "verified": [],
+      "not_verified": [],
+      "commit": null,
+      "started_at": "2026-12-13T05:55:43"
     }
   ],
   "open_problems": [],

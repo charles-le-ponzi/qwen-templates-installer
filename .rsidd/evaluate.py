@@ -539,6 +539,130 @@ def t_invalid_choice_redraw():
     return "select+options: inline in-frame error on bad input, cleared on valid"
 
 
+# 19. Feature: alternate-screen-buffer TUI pattern (round 003).
+#     clear() must write the exact ANSI clear+home pair (\x1b[2J\x1b[H) with
+#     no os.system/shell subprocess. enter_screen()/leave_screen() must emit
+#     the exact sequence pairs (\x1b[?1049h\x1b[?25l / \x1b[?25h\x1b[?1049l)
+#     when SCREEN_MODE is on, and NOTHING when it is off. leave_screen() is
+#     idempotent (second call emits nothing). run() source must contain
+#     try/finally or atexit registration so cleanup runs on every exit path.
+def t_alt_screen_pattern():
+    import inspect
+    import io
+    import unittest.mock as mock
+    sys.path.insert(0, str(ROOT))
+    import tui
+
+    ENTER_SEQ = "\x1b[?1049h\x1b[?25l"
+    LEAVE_SEQ = "\x1b[?25h\x1b[?1049l"
+    CLEAR_SEQ = "\x1b[2J\x1b[H"
+
+    # --- clear(): exact bytes when the screen is active, no os.system -------
+    buf = io.StringIO()
+    with mock.patch.object(tui.sys, "stdout", buf), \
+            mock.patch.object(os, "system", side_effect=AssertionError("os.system called")):
+        tui._SCREEN_ACTIVE = True
+        try:
+            tui.clear()
+        finally:
+            tui._SCREEN_ACTIVE = False
+    assert buf.getvalue() == CLEAR_SEQ, \
+        f"clear() wrote {buf.getvalue()!r}, expected {CLEAR_SEQ!r}"
+    # clear() is a no-op when the screen is off (plain/piped/headless): the
+    # output must stay byte-clean.
+    buf = io.StringIO()
+    with mock.patch.object(tui.sys, "stdout", buf):
+        tui._SCREEN_ACTIVE = False
+        tui.clear()
+        tui.clear()
+    assert buf.getvalue() == "", \
+        f"clear() with screen off wrote {buf.getvalue()!r}, expected nothing"
+
+    # --- enter_screen()/leave_screen(): exact sequences, SCREEN_MODE on -----
+    class FakeTTY(io.StringIO):
+        def isatty(self):
+            return True
+
+    fake = FakeTTY()
+    with mock.patch.object(tui.sys, "stdout", fake), \
+            mock.patch.object(tui, "RENDERER", mock.Mock(tier="truecolor")), \
+            mock.patch.dict(os.environ, {}, clear=False):
+        os.environ.pop("NO_COLOR", None)
+        tui._SCREEN_MODE = False
+        tui._SCREEN_ACTIVE = False
+        tui.enter_screen()
+        assert fake.getvalue() == ENTER_SEQ, \
+            f"enter_screen() wrote {fake.getvalue()!r}, expected {ENTER_SEQ!r}"
+        assert tui._SCREEN_MODE is True and tui._SCREEN_ACTIVE is True
+        tui.leave_screen()
+        assert fake.getvalue() == ENTER_SEQ + LEAVE_SEQ, \
+            f"after leave_screen() wrote {fake.getvalue()!r}, " \
+            f"expected {ENTER_SEQ + LEAVE_SEQ!r}"
+        tui.leave_screen()  # idempotent: second call must emit nothing
+        tui.leave_screen()  # third call: still nothing
+        assert fake.getvalue() == ENTER_SEQ + LEAVE_SEQ, \
+            f"idempotent leave_screen() wrote {fake.getvalue()!r} " \
+            f"beyond {ENTER_SEQ + LEAVE_SEQ!r}"
+        assert tui._SCREEN_ACTIVE is False
+
+    # --- enter_screen()/leave_screen(): NOTHING when the screen is off ------
+    # (a) plain tier (--no-color / NO_COLOR / non-tty)
+    fake = FakeTTY()
+    with mock.patch.object(tui.sys, "stdout", fake), \
+            mock.patch.object(tui, "RENDERER", mock.Mock(tier="plain")), \
+            mock.patch.dict(os.environ, {}, clear=False):
+        os.environ.pop("NO_COLOR", None)
+        tui._SCREEN_MODE = False
+        tui._SCREEN_ACTIVE = False
+        tui.enter_screen()
+        tui.leave_screen()
+        assert fake.getvalue() == "", \
+            f"plain tier wrote {fake.getvalue()!r}, expected nothing"
+        assert tui._SCREEN_MODE is False
+    # (b) NO_COLOR set even with a non-plain renderer
+    fake = FakeTTY()
+    with mock.patch.object(tui.sys, "stdout", fake), \
+            mock.patch.object(tui, "RENDERER", mock.Mock(tier="truecolor")), \
+            mock.patch.dict(os.environ, {"NO_COLOR": "1"}):
+        tui._SCREEN_MODE = False
+        tui._SCREEN_ACTIVE = False
+        tui.enter_screen()
+        tui.leave_screen()
+        assert fake.getvalue() == "", \
+            f"NO_COLOR set wrote {fake.getvalue()!r}, expected nothing"
+    # (c) non-TTY stdout
+    fake = io.StringIO()
+    with mock.patch.object(tui.sys, "stdout", fake), \
+            mock.patch.object(tui, "RENDERER", mock.Mock(tier="truecolor")), \
+            mock.patch.dict(os.environ, {}, clear=False):
+        os.environ.pop("NO_COLOR", None)
+        tui._SCREEN_MODE = False
+        tui._SCREEN_ACTIVE = False
+        tui.enter_screen()
+        tui.leave_screen()
+        assert fake.getvalue() == "", \
+            f"non-TTY stdout wrote {fake.getvalue()!r}, expected nothing"
+
+    # --- run(): enter_screen() called once at start; try/finally cleanup ----
+    src = inspect.getsource(tui.run)
+    assert "enter_screen()" in src, "run() does not call enter_screen()"
+    assert ("finally:" in src) or ("atexit" in src), \
+        "run() has neither try/finally nor atexit cleanup"
+    # run()'s finally must call leave_screen() (static check)
+    assert "leave_screen()" in src, "run() does not call leave_screen()"
+    # atexit registration exists in enter_screen()
+    enter_src = inspect.getsource(tui.enter_screen)
+    assert "atexit.register(leave_screen)" in enter_src, \
+        "enter_screen() does not register leave_screen() via atexit"
+    # leave_screen() is guarded by _SCREEN_ACTIVE (idempotency flag)
+    leave_src = inspect.getsource(tui.leave_screen)
+    assert "_SCREEN_ACTIVE" in leave_src, \
+        "leave_screen() has no idempotency guard"
+
+    return ("clear()=ANSI only; enter/leave exact pairs; leave idempotent; "
+            "screen off=byte-clean; run() guarded")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -565,6 +689,7 @@ def main():
     check("text-contrast", t_text_contrast)
     check("theme-persist", t_theme_persist)
     check("invalid-choice-redraw", t_invalid_choice_redraw)
+    check("alt-screen-pattern", t_alt_screen_pattern)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

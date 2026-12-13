@@ -23,8 +23,19 @@ gruvbox, qwen4.  --theme NAME / TUI_THEME env / --list-themes / --no-color.
 Theme choice persists: last successful --theme is saved to
 %LOCALAPPDATA%/qwen-templates-installer/theme.txt (or ~/.config/...) and
 restored on the next run unless --theme/TUI_THEME overrides it.
+
+Full-screen TUI pattern: on start the alternate screen buffer is entered
+(ESC[?1049h + cursor hide) and frames repaint with ANSI clear+home
+(ESC[2J ESC[H) instead of shelling out to cls/clear; on every exit path
+(normal, SystemExit, exception, Ctrl-C -> exit 130, atexit) the cursor and
+main buffer are restored (ESC[?25h + ESC[?1049l). The sequences are never
+emitted when stdout is not a TTY or the tier is plain (--no-color /
+NO_COLOR), so piped/headless output stays byte-clean. Post-TUI messages
+('cancelled.', 'Done (exit code N)') print after the screen is left, on the
+main buffer.
 """
 import argparse
+import atexit
 import os
 import sys
 
@@ -141,11 +152,79 @@ def read_key():
     return "enter" if line == "" else line
 
 
+# --- alternate-screen buffer (full-screen TUI pattern) ----------------------
+# On start: ESC[?1049h (switch to the alternate screen buffer, so the main
+# buffer's scrollback survives) + ESC[?25l (hide cursor). Frames are repainted
+# with clear()'s ANSI clear+home instead of shelling out to cls/clear. On EVERY
+# exit path (normal return, SystemExit, exception, Ctrl-C, atexit): ESC[?25h +
+# ESC[?1049l (show cursor + restore the main buffer). Never emitted when stdout
+# is not a TTY, when the active tier is plain (--no-color / NO_COLOR), or when
+# stdout cannot write the sequences: piped/headless output stays byte-clean.
+
+_SCREEN_MODE = False   # True only while the alternate screen is active
+_SCREEN_ACTIVE = False  # True from enter_screen() until leave_screen()
+
+
+def _screen_allowed():
+    """True when the alternate screen may be used: real TTY stdout, active
+    tier not plain, and NO_COLOR not set."""
+    if os.environ.get("NO_COLOR"):
+        return False
+    if RENDERER.tier == "plain":
+        return False
+    try:
+        return bool(sys.stdout.isatty())
+    except Exception:
+        return False
+
+
+def enter_screen():
+    """Enter the alternate screen buffer (idempotent) when allowed. Registers
+    leave_screen() with atexit as a safety net; run()'s try/finally is the
+    primary cleanup path. No-op when the screen is off, so output stays clean."""
+    global _SCREEN_MODE, _SCREEN_ACTIVE
+    if _SCREEN_ACTIVE:
+        return
+    _SCREEN_MODE = _screen_allowed()
+    if not _SCREEN_MODE:
+        return
+    try:
+        sys.stdout.write("\x1b[?1049h\x1b[?25l")
+        sys.stdout.flush()
+    except Exception:
+        _SCREEN_MODE = False  # cannot write the sequences; stay byte-clean
+        return
+    _SCREEN_ACTIVE = True
+    atexit.register(leave_screen)
+
+
+def leave_screen():
+    """Leave the alternate screen buffer (idempotent: emits the restore pair
+    at most once per enter_screen()). run()'s finally block calls this before
+    post-TUI output so 'Done'/'cancelled.' lines land on the main buffer;
+    atexit covers the paths that skip the finally (e.g. os._exit)."""
+    global _SCREEN_MODE, _SCREEN_ACTIVE
+    if not _SCREEN_ACTIVE:
+        return
+    _SCREEN_ACTIVE = False
+    try:
+        sys.stdout.write("\x1b[?25h\x1b[?1049l")
+        sys.stdout.flush()
+    except Exception:
+        pass
+
+
 def clear():
-    if IS_WINDOWS:
-        os.system("cls")
-    else:
-        os.system("clear")
+    """Repaint: clear the screen and home the cursor (one ANSI write), but
+    ONLY while the alternate screen is active. In plain/piped/headless mode
+    (_SCREEN_ACTIVE False) this is a no-op so output stays byte-clean."""
+    if not _SCREEN_ACTIVE:
+        return
+    try:
+        sys.stdout.write("\x1b[2J\x1b[H")
+        sys.stdout.flush()
+    except Exception:
+        pass  # stdout unusable (closed pipe); nothing to wipe
 
 
 def out(line=""):
@@ -309,6 +388,22 @@ def run(arrows=None):
     if arrows is None:
         arrows = sys.stdin.isatty() and not NO_ARROWS
 
+    enter_screen()  # alternate screen; no-op when off (plain/non-tty/NO_COLOR)
+    try:
+        return _run(arrows)
+    except KeyboardInterrupt:
+        # Ctrl-C: leave_screen() runs in the finally below (and via atexit);
+        # exit 130 = the conventional SIGINT status. Documented contract.
+        return 130
+    finally:
+        leave_screen()  # idempotent; runs before post-TUI prints in main()
+
+
+def _run(arrows):
+    """The TUI body. All output happens inside; post-TUI messages
+    ('cancelled.', 'Done (exit code N)', errors) are returned, not printed,
+    so main() can print them AFTER leave_screen() has restored the main
+    buffer. Behavior is otherwise identical to the old monolithic run()."""
     clear()
     for ln in header_lines():
         out(ln)
@@ -328,26 +423,22 @@ def run(arrows=None):
                  lambda f, sel: f"{f['label']}  ({f['hub']})",
                  arrows)
     if fam is None:
-        print("cancelled.")
-        return 0
+        return 0, ["cancelled."]
     fam_key = fam["_key"]
-    print(f"\n[selected] {fam['label']}")
+    post = [f"\n[selected] {fam['label']}"]
 
     # Step 2: model (live list from caplift)
     if not cs.LMS_DIR.exists():
-        print(f"ERROR: LM Studio directory not found: {cs.LMS_DIR}")
-        return 1
+        return 1, [f"ERROR: LM Studio directory not found: {cs.LMS_DIR}"]
     lms = cs.find_lms()
     if not lms:
-        print("ERROR: lms.exe not found (LM Studio CLI). Install LM Studio first.")
-        return 1
+        return 1, ["ERROR: lms.exe not found (LM Studio CLI). Install LM Studio first."]
     try:
         caplift = cs.ensure_caplift()
         models = cs.caplift_json(caplift, lms, "--available").get("availableModels", [])
         tracked = cs.caplift_json(caplift, lms).get("wrappedModels", [])
     except SystemExit as e:
-        print(f"ERROR: {e}")
-        return 1
+        return 1, [f"ERROR: {e}"]
 
     cands = cs.family_candidates(models, fam)
     items = []
@@ -365,22 +456,20 @@ def run(arrows=None):
                                f"(already wrapped - {w.get('modelKey')})"})
 
     if not items:
-        print(f"\nNo {fam['label']} models found. Download a compatible GGUF in "
-              "LM Studio first, then re-run.")
-        return 1
+        return 1, [f"\nNo {fam['label']} models found. Download a compatible GGUF in "
+                   "LM Studio first, then re-run."]
 
     chosen = select(f"Step 2/3 - Which model? ({len(items)} found)",
                     items,
                     lambda it, sel: it["label"] + ("" if it["kind"] == "new" else "  [wrapped]"),
                     arrows)
     if chosen is None:
-        print("cancelled.")
-        return 0
+        return 0, ["cancelled."]
 
     model_key = chosen["model"].get("modelKey", "")
     is_rewrap = chosen["kind"] == "wrapped"
-    print(f"\n[selected] {model_key}"
-          + ("  (already wrapped - will re-attach template)" if is_rewrap else ""))
+    post.append(f"\n[selected] {model_key}"
+                + ("  (already wrapped - will re-attach template)" if is_rewrap else ""))
 
     # Step 3: options
     opt_items = [
@@ -392,26 +481,25 @@ def run(arrows=None):
     ]
     opts = options_screen(opt_items, arrows)
     if opts is None:
-        print("cancelled.")
-        return 0
+        return 0, ["cancelled."]
 
     # Confirm
-    print()
-    print("-" * WIDTH)
-    print("About to run:")
-    print(f"  family : {fam['label']}")
-    print(f"  model  : {model_key}")
-    print("  options: " + (", ".join(k for k, v in opts.items() if v) or "(none)"))
-    print("-" * WIDTH)
+    post.append("")
+    post.append("-" * WIDTH)
+    post.append("About to run:")
+    post.append(f"  family : {fam['label']}")
+    post.append(f"  model  : {model_key}")
+    post.append("  options: " + (", ".join(k for k, v in opts.items() if v) or "(none)"))
+    post.append("-" * WIDTH)
     try:
         go = input("Proceed? [Y/n]: ").strip().lower()
     except (EOFError, KeyboardInterrupt):
         go = "n"
     if go not in ("", "y", "yes"):
-        print("cancelled.")
-        return 0
+        return 0, ["cancelled."]
 
-    # Run
+    # Run (this section streams caplift output directly, inside the TUI;
+    # the Done line is deferred to post-TUI output after leave_screen())
     print()
     print("=" * WIDTH)
     rc = cs.run_install(
@@ -420,8 +508,8 @@ def run(arrows=None):
         no_attach=opts["no_attach"], update_packs=opts["update_packs"],
         force_wrap=opts["force_wrap"], verbose=True)
     print("=" * WIDTH)
-    print(f"\nDone (exit code {rc}). Restart LM Studio and select the wrapper.")
-    return rc
+    post.append(f"\nDone (exit code {rc}). Restart LM Studio and select the wrapper.")
+    return rc, post
 
 
 def main(argv=None):
@@ -443,7 +531,10 @@ def main(argv=None):
     init_theme(args.theme, no_color=args.no_color)
     if args.theme:
         save_theme(args.theme)  # persist explicit choice for next run
-    return run(arrows=not args.no_arrows)
+    rc, post = run(arrows=not args.no_arrows)
+    for line in post:  # after run()'s finally -> on the main buffer
+        print(line)
+    return rc
 
 
 if __name__ == "__main__":
