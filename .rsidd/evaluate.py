@@ -228,7 +228,7 @@ def t_tui():
     return "tui compiles; arrow select + options toggles verified; --help ok"
 
 
-# 11. Feature: --list-themes exits 0 and lists all 8 themes.
+# 11. Feature: --list-themes exits 0 and lists every theme.
 def t_list_themes():
     r = subprocess.run(
         [sys.executable, str(ROOT / "tui.py"), "--list-themes"],
@@ -240,7 +240,7 @@ def t_list_themes():
     missing = [n for n in THEMES_ORDER if n not in r.stdout]
     if missing:
         raise AssertionError(f"--list-themes missing themes: {missing}")
-    return "--list-themes exit 0, all 8 themes listed"
+    return f"--list-themes exit 0, all {len(THEMES_ORDER)} themes listed"
 
 
 # 12. Feature: every theme renders a frame in plain mode, <= 100 cols.
@@ -268,15 +268,20 @@ def t_theme_render():
             maxw = max(maxw, w)
             if "\x1b" in ln:
                 raise AssertionError(f"{name}: plain mode emitted ANSI")
-    return f"8 themes render plain, no ANSI, max width {maxw}"
+    return (f"{len(THEMES_ORDER)} themes render plain, no ANSI, "
+            f"max width {maxw}")
 
 
-# 13. Feature: themes.py imports; THEMES has 8 entries with all roles.
+# 13. Feature: themes.py imports; THEMES has >= 8 entries with all roles.
 def t_themes_module():
     sys.path.insert(0, str(ROOT))
     import themes as T
-    if len(T.THEMES) != 8:
-        raise AssertionError(f"THEMES has {len(T.THEMES)} entries, expected 8")
+    if len(T.THEMES) < 8:
+        raise AssertionError(
+            f"THEMES has {len(T.THEMES)} entries, expected at least 8")
+    # dynamic check: the evaluator's theme order tracks themes.py exactly
+    assert THEMES_ORDER == list(T.THEMES), \
+        f"THEMES_ORDER {THEMES_ORDER} != themes.py keys {list(T.THEMES)}"
     for name, th in T.THEMES.items():
         for role in T.REQUIRED_ROLES:
             if role not in th:
@@ -293,7 +298,8 @@ def t_themes_module():
     assert T.gradient_color(["#000000", "#ffffff"], 0.5) == (128, 128, 128)
     wm = T.wordmark("PONZLES", T.THEMES["sakura"], T.Renderer(T.THEMES["sakura"], "plain"))
     assert len(wm) == 5 and all(len(l) <= 100 for l in wm)
-    return "themes.py: 8 themes, all roles present, helpers ok"
+    return (f"themes.py: {len(T.THEMES)} themes, all roles present, "
+            "helpers ok")
 
 
 # 14. Feature: every theme has a mascot that renders <= 100 cols and <= 12 rows.
@@ -320,8 +326,9 @@ def t_mascots():
                 raise AssertionError(f"theme {name} mascot emitted ANSI in plain mode")
             centered = T.center_lines([ln], 100)[0]
             if T.visible_width(centered) > 100:
-                raise AssertionError(f"theme {name} centered mascot row > 100 cols")
-    return "8 mascots: <=12 rows, <=40 cols, plain-safe, center within 100"
+                raise AssertionError(f"{name}: centered mascot row > 100 cols")
+    return (f"{len(THEMES_ORDER)} mascots: <=12 rows, <=40 cols, "
+            "plain-safe, center within 100")
 
 
 # 15. Feature: selection-cursor rendering contract (commit 32de50c).
@@ -330,7 +337,7 @@ def t_mascots():
 #     Arrow mode: exactly one '▸' across the list, on the selected row only,
 #     rendered bold+accent in truecolor, no background SGR anywhere (no
 #     reverse-video bar, no stray bg). Number mode: '1) 2) 3)', no '▸'.
-#     Width: every row <= 100 cols (visible_width) for all 8 themes.
+#     Width: every row <= 100 cols (visible_width) for every theme.
 def t_selection_render():
     import re
     sys.path.insert(0, str(ROOT))
@@ -376,7 +383,8 @@ def t_selection_render():
                 w = T.visible_width(ln)
                 if w > 100:
                     raise AssertionError(f"{name}: row width {w} > 100: {ln[:60]!r}")
-    return "8 themes x arrow/number: cursor once, no bg SGR, bold accent, <=100 cols"
+    return (f"{len(THEMES_ORDER)} themes x arrow/number: cursor once, "
+            "no bg SGR, bold accent, <=100 cols")
 
 
 # 16. Feature: every theme keeps WCAG-AA contrast where text lives.
@@ -463,7 +471,11 @@ def t_theme_persist():
     return "save/load round-trip, precedence (--theme > env > file > default), garbage-safe"
 
 
-THEMES_ORDER = ["sakura", "bubblegum", "catppuccin", "tokyo", "omarchy", "pika", "gruvbox", "qwen4"]
+# Theme list derived from themes.py itself (single source of truth). The
+# import happens at module load, so every check function sees the real count.
+sys.path.insert(0, str(ROOT))
+import themes as _T  # stdlib-only, safe to import
+THEMES_ORDER = list(_T.THEMES)
 
 
 def main():

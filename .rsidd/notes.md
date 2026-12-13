@@ -157,3 +157,54 @@ Leaderboard:
   from the literal 8, (2) fine-detail polish (number-mode invalid-choice
   redraw, top problem #4), (3) harden evaluate.py (env isolation audit),
   (4) TUI pattern research round. Serial, commit+push after each.
+
+## Round 001 (v2 CLI round 001) — 2026-12-13 — feature/content: nord theme (9th) + evaluator decoupled from theme count
+### Changed
+- themes.py: added 'nord' theme (Nord palette: bg #2e3440, panel #272c36,
+  border #7583a2, title/accent #88c0d0, text #eceff4, muted #7b88a1,
+  success #a3be8c, error #bf616a, warning #ebcb8b, vertical gradient
+  #88c0d0->#81a1c1->#5e81ac, deco '❄ ✦', 5-row snowflake mascot) +
+  VIBES entry. Additive only; existing 8 themes untouched (a fuzzy-patch
+  near-miss on qwen4's mascot was caught via git diff and reverted).
+- .rsidd/evaluate.py: THEMES_ORDER now derived dynamically from
+  themes.THEMES at import; checks 11-16 messages use the actual count;
+  check 13 asserts >= 8 floor + THEMES_ORDER sync. All 17 check names
+  unchanged. Next theme addition needs zero evaluator edits.
+- previews/: regenerated; new previews/nord.txt + previews/nord.html
+  (18 files total, all max width 100).
+### Verified
+- env -u HF_TOKEN python .rsidd/evaluate.py -> SCORE: 100 (17/17), exit 0
+  (parent re-ran independently of the child's report).
+- python tui.py --list-themes -> exit 0, 9 themes incl. nord.
+- python preview.py -> 9 themes x {.txt,.html}, max width 100.
+- nord contrast (evaluate.py's own formula): text 10.84:1, accent 6.24:1,
+  muted 3.50:1, title 6.24:1, border 3.29:1 — all above floors.
+- Visual: previews/nord.html screenshotted in browser session 'tui-themes'
+  (reused): gradient wordmark, snowflake mascot, rounded panel, ▸ cursor +
+  bold accent on row 1, status bar; borders clearly visible. No defects.
+- Gate: snapshot .rsidd/rounds/011, ratio 1.000, test-cmd PASSED, VERDICT: KEEP.
+### NOT verified
+- Live Windows Terminal rendering of nord (browser HTML evidence only).
+- nord mascot on a 16-color tier terminal (truecolor/plaintext checked).
+### Top-10 worst problems (carry forward)
+1. No live-terminal visual QA of colored output (tiers verified programmatically only).
+2. Wordmark is fixed 5x5 font — words >19 chars exceed 100 cols; caller must fall back.
+3. clear() still shells out to cls/clear per frame (flicker); no alternate-screen.
+4. Number-mode 'invalid choice' prints below the frame without a redraw.
+5. Mascots are static block art; no animation or per-theme color variation.
+6. previews/ dir untracked decision still open (evidence PNGs are tracked).
+7. evaluate.py token-loading check fails whenever HF_TOKEN is set in env
+   (check isolates itself; ambient env still affects dry-run paths).
+8. Skill bundled themes.py is a copy — drift risk; repo now 9 themes.
+9. Selected-row contrast floor pinned at 4.5:1 by check 16.
+10. Evaluator location is load-bearing: moving .rsidd/evaluate.py again breaks
+    ROOT resolution (round 009 was exactly this).
+### Lessons
+- A brief's proposed hex can fail the project's own contrast floor — the
+  implementer computed it and swapped #4c566a (1.69:1) for #7583a2 (3.29:1);
+  keep contrast math in the loop, not just in the evaluator.
+- Patch-tool fuzzy matching corrupted two adjacent lines once; git diff
+  after every patch caught it. Always diff-scope-check after patches.
+### Scores
+- Correctness 100 · Robustness 100 · Perf - · UX 100 (parent: evaluator 17/17,
+  gate ratio 1.000, verdict KEEP; nord visually reviewed)

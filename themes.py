@@ -148,6 +148,22 @@ THEMES = {
             "     \u259d\u2580\u2580\u2580      ",
         ],
     },
+    "nord": {
+        "bg": "#2e3440", "panel": "#272c36", "border": "#7583a2",
+        "title": "#88c0d0", "accent": "#88c0d0",
+        "selected_bg": "#88c0d0", "selected_fg": "#2e3440",
+        "text": "#eceff4", "muted": "#7b88a1",
+        "success": "#a3be8c", "error": "#bf616a", "warning": "#ebcb8b",
+        "gradient": ["#88c0d0", "#81a1c1", "#5e81ac"],
+        "gradient_axis": "v", "deco": "\u2744 \u2726",
+        "mascot": [
+            "   \u2572 \u2502 \u2571   ",
+            "    \u2572\u2502\u2571    ",
+            "\u2500\u2500\u2500\u2500\u2500\u2588\u2500\u2500\u2500\u2500\u2500",
+            "    \u2571\u2502\u2572    ",
+            "   \u2571 \u2502 \u2572   ",
+        ],
+    },
 }
 
 VIBES = {
@@ -159,6 +175,7 @@ VIBES = {
     "pika": "yellow/orange/red electric; loud, fun, maximum energy",
     "gruvbox": "retro amber on warm dark brown; earthy",
     "qwen4": "Qwen violet on deep indigo-black; brand-true electric ramp, pinwheel mascot",
+    "nord": "arctic frost on polar-night blue; calm, clean, Scandinavian",
 }
 
 REQUIRED_ROLES = (
