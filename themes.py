@@ -464,6 +464,14 @@ def wordmark(text, theme, renderer=None):
     as filled blocks colored by the theme gradient: per row when axis is 'v',
     per column when 'h'. Letters are separated by 1 blank column. In plain
     mode the glyphs are returned without ANSI. The caller centers the result.
+
+    Width safety: the pixel font needs wordmark_width(text) = n*6-1 columns
+    (n glyphs of 5 columns + 1 separator column between them). When that
+    exceeds MAX_WIDTH (100) the pixel font is NOT rendered — instead a
+    graceful fallback is returned: the text as a single line, colored via
+    the theme title role (or plain text without a renderer), clipped to
+    <= MAX_WIDTH columns. The fallback list has 1 row; callers already
+    handle variable-length results (center_lines/extend).
     """
     text = text.upper()
     text = "".join(c if c in _FONT else "?" for c in text)
@@ -472,6 +480,12 @@ def wordmark(text, theme, renderer=None):
     # between glyphs. cell[x][y] holds the gradient t or None.
     n = len(glyphs)
     total_cols = n * 5 + max(0, n - 1)
+    if wordmark_width(text) > MAX_WIDTH:
+        # Graceful fallback: single themed line, clipped to the cap. The
+        # caller centers/clips as usual; plain tier emits no ANSI.
+        if renderer is not None:
+            return [clip(renderer.role("title", text), MAX_WIDTH)]
+        return [clip(text, MAX_WIDTH)]
     # gradient position per absolute column x (for axis 'h')
     stops = theme.get("gradient") or ["#ffffff"]
     axis = theme.get("gradient_axis", "v")
@@ -498,8 +512,13 @@ def wordmark(text, theme, renderer=None):
 
 
 def wordmark_width(text):
-    """Visible width of the pixel wordmark for text."""
-    n = len([c for c in text.upper() if c in _FONT])
+    """Visible width of the pixel wordmark for text.
+
+    Every character maps to a glyph (chars outside the font render as '?'),
+    each 5 columns wide, with 1 separator column between glyphs: n*6-1 for
+    n >= 1 glyphs, 0 for empty text. Same formula wordmark() renders with.
+    """
+    n = len(text.upper())
     return n * 5 + max(0, n - 1)
 
 

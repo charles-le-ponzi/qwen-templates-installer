@@ -663,6 +663,69 @@ def t_alt_screen_pattern():
             "screen off=byte-clean; run() guarded")
 
 
+# 20. Feature: wordmark() is width-safe (round 004).
+#     The pixel font is n*6-1 cols wide; past MAX_WIDTH (100) wordmark()
+#     must NOT render the giant font — it returns a graceful single-line
+#     fallback clipped to <= 100 visible cols, non-empty, no ANSI in plain
+#     mode. The normal path (<= 100 cols) stays the 5-row pixel font.
+def t_wordmark_width_safe():
+    sys.path.insert(0, str(ROOT))
+    import themes as T
+    sakura = T.THEMES["sakura"]
+    plain = T.Renderer(sakura, "plain")
+    # --- normal path unchanged: PONZLES (41 cols) still 5 pixel rows ------
+    wm = T.wordmark("PONZLES", sakura, plain)
+    assert isinstance(wm, list) and len(wm) == 5, \
+        f"normal wordmark must return 5 rows, got {len(wm)}"
+    w = T.wordmark_width("PONZLES")
+    assert w == 7 * 6 - 1 == 41, f"wordmark_width('PONZLES') = {w}, expected 41"
+    assert w <= T.MAX_WIDTH
+    for ln in wm:
+        assert T.visible_width(ln) <= T.MAX_WIDTH, \
+            f"normal wordmark row {T.visible_width(ln)} > {T.MAX_WIDTH}"
+        assert "\x1b" not in ln, "plain wordmark emitted ANSI"
+    # boundary: 17 glyphs = 101 cols must fall back; 16 = 95 must not.
+    assert T.wordmark_width("A" * 16) == 95 <= T.MAX_WIDTH
+    assert len(T.wordmark("A" * 16, sakura, plain)) == 5, \
+        "16 glyphs (95 cols) must still render the pixel font"
+    assert T.wordmark_width("A" * 17) == 101 > T.MAX_WIDTH
+    # --- long strings: graceful fallback, never a crash, never empty ------
+    for long in ("A" * 30, "PONZLES-INSTALLER-EXTRA-LONG-TITLE"):
+        fb = T.wordmark(long, sakura, plain)
+        assert isinstance(fb, list) and len(fb) >= 1, \
+            f"fallback for {long[:12]!r}... returned {fb!r}"
+        assert len(fb) == 1, \
+            f"fallback should be a single plain line, got {len(fb)} rows"
+        for ln in fb:
+            assert ln.strip() != "", "fallback line is empty"
+            vw = T.visible_width(ln)
+            assert vw <= T.MAX_WIDTH, \
+                f"fallback line width {vw} > {T.MAX_WIDTH}: {ln[:60]!r}"
+            assert "\x1b" not in ln, "fallback emitted ANSI in plain mode"
+        # the text content survives the fallback (clipped, but present)
+        assert long[:20].upper() in fb[0], \
+            f"fallback lost the text: {fb[0][:60]!r}"
+    # every theme: long string fallback stays <= 100 cols
+    for name in THEMES_ORDER:
+        th = T.THEMES[name]
+        fb = T.wordmark("X" * 40, th, T.Renderer(th, "plain"))
+        for ln in fb:
+            if T.visible_width(ln) > T.MAX_WIDTH:
+                raise AssertionError(
+                    f"{name}: fallback width {T.visible_width(ln)} > 100")
+            if "\x1b" in ln:
+                raise AssertionError(f"{name}: fallback emitted ANSI in plain")
+    # styled tier: fallback still clipped, ANSI allowed but bounded
+    tc = T.wordmark("A" * 30, sakura, T.Renderer(sakura, "truecolor"))
+    assert len(tc) == 1 and T.visible_width(tc[0]) <= T.MAX_WIDTH
+    # no-renderer path: raw text fallback, no crash
+    fb = T.wordmark("A" * 30, sakura)
+    assert len(fb) == 1 and T.visible_width(fb[0]) <= T.MAX_WIDTH
+    return ("PONZLES 5-row/41-col intact; 95 ok vs 101 fallback; "
+            "long strings -> 1 line <= 100 cols, plain ANSI-free; "
+            f"{len(THEMES_ORDER)} themes checked")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -690,6 +753,7 @@ def main():
     check("theme-persist", t_theme_persist)
     check("invalid-choice-redraw", t_invalid_choice_redraw)
     check("alt-screen-pattern", t_alt_screen_pattern)
+    check("wordmark-width-safe", t_wordmark_width_safe)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

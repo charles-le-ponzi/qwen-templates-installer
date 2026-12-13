@@ -321,3 +321,56 @@ Leaderboard:
 ### Scores
 - Correctness 100 · Robustness 100 · Perf - · UX 100 (parent: evaluator 19/19,
   gate test-cmd PASSED, verdict KEEP)
+
+## Round 004 (v2 CLI round 004) — 2026-12-13 — harden: wordmark width-safe fallback
+### Changed
+- themes.py: wordmark() is now width-safe. If wordmark_width(text) would
+  exceed MAX_WIDTH (100), it skips the 5x5 pixel font and returns a
+  graceful 1-row fallback: clipped renderer.role('title', text) with a
+  renderer, or clipped raw text without one. Normal path (<=100 cols) code
+  untouched — previews/ diff is EMPTY (byte-identical), proving it.
+  wordmark_width() also fixed: it used to filter chars to _FONT members
+  while wordmark() maps unknown chars to '?', so over-width strings with
+  non-font chars could slip past the gate; now exactly n*6-1, matching the
+  render formula.
+- .rsidd/evaluate.py: +check 20 `wordmark-width-safe` (PONZLES still
+  5 rows/41 cols; boundary 16 glyphs=95 cols pixel vs 17=101 fallback;
+  'A'*30 + long title -> 1 row <=100 cols, plain ANSI-free; all 9 themes
+  bounded; truecolor clipped; no-renderer path raw text). Total 20 checks.
+### Verified
+- env -u HF_TOKEN python .rsidd/evaluate.py -> SCORE: 100 (20/20), exit 0
+  (parent re-ran independently, exit checked unpiped).
+- python preview.py -> regenerated; git diff previews/ EMPTY — normal path
+  byte-identical (decisive proof).
+- python tui.py --help / --list-themes -> exit 0.
+- Gate: snapshot .rsidd/rounds/014 (post-work again — lesson still not
+  applied; see below), ratio 1.000, test-cmd PASSED, KEEP. Pre-work safe
+  in git (7943241).
+### NOT verified
+- Interactive TUI visual render of the fallback path (headless only).
+- A real caller passing >100-col text (none exists today; WORDMARK is the
+  fixed 'PONZLES' — the guard is future-proofing).
+### Top-10 worst problems (carry forward)
+1. No live-terminal visual QA of colored output (tiers verified programmatically only).
+2. ~~Wordmark fixed 5x5 font overflows for >19-char words~~ FIXED this round
+   (width-safe fallback; check 20 pins it).
+3. Mascots are static block art; no animation or per-theme color variation.
+4. previews/ dir untracked decision still open (evidence PNGs are tracked).
+5. evaluate.py token-loading check fails whenever HF_TOKEN is set in env
+   (check isolates itself; ambient env still affects dry-run paths).
+6. Skill bundled themes.py is a copy — drift risk; repo now 9 themes.
+7. Selected-row contrast floor pinned at 4.5:1 by check 16.
+8. Evaluator location is load-bearing: moving .rsidd/evaluate.py again breaks
+   ROOT resolution (round 009 was exactly this).
+9. Number-mode error line grows the panel by one row when present (cosmetic).
+10. previews/evidence/*.png stale relative to current previews (pre-existing).
+### Lessons
+- Derive width predicates from the SAME sanitization the renderer applies —
+  wordmark_width() filtered _FONT chars while the renderer draws '?' for
+  unknowns; the gate would have under-counted.
+- Snapshot discipline STILL not fixed (rounds 002-004 all post-work). Next
+  fire: run round_guard.py snapshot IMMEDIATELY after `rsidd round`, before
+  dispatching the child.
+### Scores
+- Correctness 100 · Robustness 100 · Perf - · UX - (parent: evaluator 20/20,
+  gate test-cmd PASSED, verdict KEEP)

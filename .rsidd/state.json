@@ -83,6 +83,30 @@
       "not_verified": [],
       "commit": null,
       "started_at": "2026-12-13T05:55:43"
+    },
+    {
+      "id": 4,
+      "job": "harden: wordmark() width-safe fallback for any input (>100 cols degrades to plain centered text, never exceeds MAX_WIDTH)",
+      "scope": [
+        "themes.py",
+        ".rsidd/evaluate.py"
+      ],
+      "intent": {
+        "planned_files": [
+          "themes.py",
+          ".rsidd/evaluate.py"
+        ]
+      },
+      "snapshot": null,
+      "verdict": "KEEP",
+      "scores": {
+        "robustness": 100.0,
+        "total": 100.0
+      },
+      "verified": [],
+      "not_verified": [],
+      "commit": null,
+      "started_at": "2026-12-13T06:45:14"
     }
   ],
   "open_problems": [],
