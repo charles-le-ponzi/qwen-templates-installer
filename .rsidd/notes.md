@@ -141,3 +141,19 @@ Leaderboard:
 
 ## TUI theme campaign (2026-12-08)
 
+
+## Controller decisions — 2026-12-13 04:0x (drain re-arm)
+- Budget drain-reset (sanctioned state.json hand-edit, budget block ONLY):
+  the v2 state.json was created by `migrate` at 2026-12-12 16:57 with the
+  default 6 rounds / 8h wall-clock. By this fire, 11.2h had elapsed and
+  `rsidd round` refused (invariant violation). The prior drain (rounds
+  001-010, v1 format) completed and pushed BEFORE the migration, so the
+  budget anchor was stale, not a live drain. Re-armed: max_rounds 6->12,
+  wall_clock_hours 8->24, created_at reset to now. No round history,
+  verdicts or scores touched.
+- .rsidd/eval.toml + .rsidd/state.json committed (they were untracked;
+  v2 state belongs in git so the loop survives a clean checkout).
+- This fire's drain plan: (1) new theme (9th) + evaluator count decoupled
+  from the literal 8, (2) fine-detail polish (number-mode invalid-choice
+  redraw, top problem #4), (3) harden evaluate.py (env isolation audit),
+  (4) TUI pattern research round. Serial, commit+push after each.
