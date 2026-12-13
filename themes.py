@@ -164,6 +164,23 @@ THEMES = {
             "   \u2571 \u2502 \u2572   ",
         ],
     },
+    "dracula": {
+        "bg": "#282a36", "panel": "#21222c", "border": "#6d7cb5",
+        "title": "#bd93f9", "accent": "#ff79c6",
+        "selected_bg": "#ff79c6", "selected_fg": "#282a36",
+        "text": "#f8f8f2", "muted": "#7985b3",
+        "success": "#50fa7b", "error": "#ff5555", "warning": "#f1fa8c",
+        "gradient": ["#bd93f9", "#ff79c6", "#8be9fd"],
+        "gradient_axis": "v", "deco": "\u2726 \u26a1",
+        "mascot": [
+            "   \u2584\u2584   \u2584\u2584   ",
+            "  \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588  ",
+            "  \u2588\u2580\u2580\u2580\u2580\u2580\u2580\u2580\u2588  ",
+            "  \u2588\u2580\u2580\u2580\u2580\u2580\u2580\u2580\u2588  ",
+            "   \u2588\u2580\u2580\u2580\u2580\u2580\u2588   ",
+            "    \u2580\u2580\u2580\u2580\u2580    ",
+        ],
+    },
 }
 
 VIBES = {
@@ -176,6 +193,7 @@ VIBES = {
     "gruvbox": "retro amber on warm dark brown; earthy",
     "qwen4": "Qwen violet on deep indigo-black; brand-true electric ramp, pinwheel mascot",
     "nord": "arctic frost on polar-night blue; calm, clean, Scandinavian",
+    "dracula": "classic vampire purple/pink/cyan on night purple; iconic, gothic-cool",
 }
 
 REQUIRED_ROLES = (

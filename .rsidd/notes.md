@@ -410,3 +410,54 @@ Leaderboard:
 ### Lessons
 - Do not probe the state machine with throwaway rounds; use --help or read
   the CLI source instead. Round records are permanent history.
+
+## Round 007 (v2 CLI round 007) — 2026-12-13 — feature/content: dracula theme (10th) — decoupling proven end-to-end
+### Changed
+- themes.py: +dracula theme (bg #282a36, panel #21222c, border #6d7cb5
+  [lifted from classic #6272a4: only 3.03:1], title #bd93f9, accent #ff79c6
+  pink [passes 5.97:1, kept over cyan], text #f8f8f2, muted #7985b3 [lifted],
+  success #50fa7b, error #ff5555, warning #f1fa8c, vertical gradient
+  #bd93f9->#ff79c6->#8be9fd, deco '✦ ⚡', 6-row bat mascot) + VIBES entry.
+  +18 lines, additive only; other 9 themes byte-identical.
+- previews/dracula.txt + previews/dracula.html generated (20 files total).
+- ZERO edits to .rsidd/evaluate.py — the round-001 decoupling (THEMES_ORDER
+  derived from themes.THEMES) worked end-to-end: all enumerating checks now
+  report '10 themes' with no code change. This was the round's purpose.
+### Verified
+- env -u HF_TOKEN python .rsidd/evaluate.py -> SCORE: 100 (20/20), exit 0
+  (parent re-ran independently; check messages say 10 themes).
+- python tui.py --list-themes -> exit 0, 10 themes incl. dracula.
+- python preview.py -> 20 files, max width 100.
+- dracula contrast: text 13.36:1, accent 5.97:1, muted 3.95:1, title 5.90:1,
+  border 3.53:1 — all pass with headroom.
+- Visual: previews/dracula.html screenshotted in browser session 'tui-themes':
+  purple->pink->cyan gradient wordmark, bat mascot, ▸ cursor + bold pink
+  accent row 1, rounded panel complete, borders clearly visible. No defects.
+- Gate: snapshot .rsidd/rounds/016 taken BEFORE the work this time — ratio
+  1.038 (first meaningful pre-work gate of this drain), test-cmd PASSED, KEEP.
+### NOT verified
+- Live Windows Terminal rendering (browser HTML evidence only).
+### Top-10 worst problems (carry forward, updated)
+1. No live-terminal visual QA of colored output (tiers verified programmatically only).
+2. Mascots are static block art (no animation) — accent coloring exists.
+3. previews/ dir untracked decision still open (evidence PNGs are tracked).
+4. evaluate.py token-loading check fails whenever HF_TOKEN is set in env
+   (check isolates itself; ambient env still affects dry-run paths).
+5. Skill bundled themes.py is a copy — drift risk; repo now 10 themes,
+   bundled skill copy has 8. Sync the skill next opportunity.
+6. Selected-row contrast floor pinned at 4.5:1 by check 16.
+7. Evaluator location is load-bearing: moving .rsidd/evaluate.py again breaks
+   ROOT resolution (round 009 was exactly this).
+8. Number-mode error line grows the panel by one row when present (cosmetic).
+9. previews/evidence/*.png stale relative to current previews (pre-existing).
+10. Classic Dracula #6272a4 border/muted barely clear 3:1 — lifted here;
+    future palettes must compute contrast BEFORE adopting brand hexes.
+### Lessons
+- Snapshot-before-work paid off: ratio 1.038 vs the trivial 1.000 of the
+  post-work snapshots. Keep the discipline.
+- The fuzzy patch tool corrupted nord's mascot line AGAIN (third occurrence
+  across rounds 001/003/007) — every child now diffs after every patch;
+  consider replacing patch with write_file for themes.py catalog edits.
+### Scores
+- Correctness 100 · Robustness 100 · Perf - · UX 100 (parent: evaluator 20/20,
+  gate ratio 1.038 pre-work baseline, verdict KEEP; dracula visually reviewed)

@@ -154,6 +154,31 @@
       "not_verified": [],
       "commit": null,
       "started_at": "2026-12-13T07:02:11"
+    },
+    {
+      "id": 7,
+      "job": "feature/content: add 10th theme (dracula) + VIBES entry; proves evaluator count-decoupling end-to-end",
+      "scope": [
+        "themes.py",
+        "previews/"
+      ],
+      "intent": {
+        "planned_files": [
+          "themes.py",
+          "previews/dracula.txt",
+          "previews/dracula.html"
+        ]
+      },
+      "snapshot": null,
+      "verdict": "KEEP",
+      "scores": {
+        "ux": 100.0,
+        "total": 100.0
+      },
+      "verified": [],
+      "not_verified": [],
+      "commit": null,
+      "started_at": "2026-12-13T07:05:31"
     }
   ],
   "open_problems": [],
