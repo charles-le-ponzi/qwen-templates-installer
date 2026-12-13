@@ -16,7 +16,9 @@ Or via the installer:  python caplift_setup.py --tui
 
 Themed rendering (themes.py): pixel wordmark header, rounded panels with
 embedded titles, '▸' cursor + bold accent selection or numbered lists, status
-bar. Themes: sakura (default), bubblegum, catppuccin, tokyo, omarchy, pika,
+bar. Invalid number-mode input sets LAST_ERROR, rendered as a themed inline
+error line inside the panel on the next redraw (cleared by valid input).
+Themes: sakura (default), bubblegum, catppuccin, tokyo, omarchy, pika,
 gruvbox, qwen4.  --theme NAME / TUI_THEME env / --list-themes / --no-color.
 Theme choice persists: last successful --theme is saved to
 %LOCALAPPDATA%/qwen-templates-installer/theme.txt (or ~/.config/...) and
@@ -42,6 +44,7 @@ WIDTH = 100        # every rendered frame stays <= 100 columns
 THEME_NAME = T.DEFAULT_THEME
 THEME = T.THEMES[T.DEFAULT_THEME]
 RENDERER = T.Renderer(THEME, "plain")  # safe default; init_theme() rebuilds
+LAST_ERROR = None  # invalid-input text; rendered inline in-frame on next redraw
 
 
 def init_theme(name=None, no_color=False):
@@ -167,13 +170,25 @@ def status(left, right):
     return T.status_bar(left, right, THEME, WIDTH, RENDERER)
 
 
+def error_lines():
+    """Themed inline error line(s) for LAST_ERROR, or []. Plain-safe."""
+    if not LAST_ERROR:
+        return []
+    msg = RENDERER.role("error", "! " + str(LAST_ERROR))
+    return [T.clip(msg, WIDTH)]
+
+
 # --- generic list selector --------------------------------------------------
 
 def select(title, items, render, arrows):
     """Single-select list. Returns the selected item, or None if cancelled.
 
     Arrow mode: up/down (or j/k) move, Enter/Space select, q/Esc cancel.
-    Number mode: type the number, q cancels."""
+    Number mode: type the number, q cancels. Invalid input sets LAST_ERROR,
+    which is rendered as an inline error line inside the panel on the next
+    redraw (never printed below the frame)."""
+    global LAST_ERROR
+    LAST_ERROR = None
     if not items:
         clear()
         for ln in header_lines():
@@ -189,10 +204,10 @@ def select(title, items, render, arrows):
         for ln in header_lines():
             out(ln)
         out()
-        for ln in T.panel(title,
-                          T.render_list(items, idx, THEME, render,
-                                         arrows, WIDTH - 4, RENDERER),
-                          THEME, WIDTH, RENDERER):
+        body = T.render_list(items, idx, THEME, render,
+                             arrows, WIDTH - 4, RENDERER)
+        body = body + error_lines()
+        for ln in T.panel(title, body, THEME, WIDTH, RENDERER):
             out(ln)
         if arrows:
             out(status("up/down move", "Enter select - q cancel"))
@@ -214,8 +229,9 @@ def select(title, items, render, arrows):
             if choice.lower() == "q" or choice == "":
                 return None
             if choice.isdigit() and 1 <= int(choice) <= len(items):
+                LAST_ERROR = None
                 return items[int(choice) - 1]
-            print("invalid choice")
+            LAST_ERROR = f"invalid choice: {choice!r} - type 1-{len(items)}, or q to cancel"
 
 
 # --- options screen ---------------------------------------------------------
@@ -225,7 +241,11 @@ def options_screen(opt_items, arrows):
 
     Arrow mode: up/down move (incl. the CONFIRM row), Enter/Space toggles an
     option or activates CONFIRM, q/Esc cancels.
-    Number mode: 'N' or 'tN' toggles option N, 'c' confirms, 'q' cancels."""
+    Number mode: 'N' or 'tN' toggles option N, 'c' confirms, 'q' cancels.
+    Invalid input sets LAST_ERROR, rendered inline inside the panel on the
+    next redraw (never printed below the frame)."""
+    global LAST_ERROR
+    LAST_ERROR = None
     confirm_label = ">> CONFIRM && RUN << "
     idx = 0  # index into opt_items; len(opt_items) == CONFIRM row
     while True:
@@ -235,11 +255,11 @@ def options_screen(opt_items, arrows):
         for ln in header_lines():
             out(ln)
         out()
-        for ln in T.panel("Step 3/3 - Options",
-                          T.render_list(rows, idx, THEME,
-                                        lambda r, sel: r, arrows,
-                                        WIDTH - 4, RENDERER),
-                          THEME, WIDTH, RENDERER):
+        body = T.render_list(rows, idx, THEME,
+                             lambda r, sel: r, arrows,
+                             WIDTH - 4, RENDERER)
+        body = body + error_lines()
+        for ln in T.panel("Step 3/3 - Options", body, THEME, WIDTH, RENDERER):
             out(ln)
         if arrows:
             out(status("Space/Enter toggles", "q cancels"))
@@ -271,12 +291,13 @@ def options_screen(opt_items, arrows):
             elif choice.isdigit():
                 n = int(choice)
             else:
-                print("invalid choice")
+                LAST_ERROR = f"invalid choice: {choice!r} - use N/tN, c, or q"
                 continue
             if 1 <= n <= len(opt_items):
                 opt_items[n - 1]["on"] = not opt_items[n - 1]["on"]
+                LAST_ERROR = None
             else:
-                print("invalid choice")
+                LAST_ERROR = f"invalid choice: {choice!r} - option 1-{len(opt_items)}"
 
 
 # --- main -------------------------------------------------------------------

@@ -208,3 +208,52 @@ Leaderboard:
 ### Scores
 - Correctness 100 · Robustness 100 · Perf - · UX 100 (parent: evaluator 17/17,
   gate ratio 1.000, verdict KEEP; nord visually reviewed)
+
+## Round 002 (v2 CLI round 002) — 2026-12-13 — polish/UX: number-mode invalid choice redraws in-frame
+### Changed
+- tui.py: module-level LAST_ERROR + error_lines() helper (themed 'error'
+  role, T.clip'd <=100 cols, plain-safe). select() and options_screen()
+  number-mode invalid inputs now set LAST_ERROR instead of
+  print("invalid choice"); the error renders INSIDE the panel body on the
+  next redraw (select() redraws via loop-top clear(); options_screen() via
+  its continue path). LAST_ERROR reset on screen entry and on valid input.
+  Module docstring updated.
+- .rsidd/evaluate.py: +check 18 `invalid-choice-redraw` (headless:
+  monkeypatched tui.out/clear/input + builtins.print; drives select() with
+  '99' then '2', options_screen() with 'abc','9','1','c'; asserts return
+  values, error line present inside the panel box, no stray prints,
+  LAST_ERROR cleared, all lines <=100 cols). Total 18 checks.
+### Verified
+- env -u HF_TOKEN python .rsidd/evaluate.py -> SCORE: 100 (18/18), exit 0
+  (parent re-ran independently).
+- Headless drive shows '│ ! invalid choice: '99' - type 1-3, or q to
+  cancel' inside the panel; valid '2' returns the right item.
+- python tui.py --help / --list-themes -> exit 0.
+- git diff reviewed line-by-line: only intended changes.
+- Gate: snapshot .rsidd/rounds/012, ratio 1.000, test-cmd PASSED, KEEP.
+  NOTE: this round's snapshot was taken AFTER the work (ratio 1.000 is
+  trivially true); the substantive gate was the evaluator test-cmd. The
+  pre-work state is safe in git (4b863ea) so rollback is still possible.
+### NOT verified
+- Live interactive terminal session of number-mode (headless monkeypatched
+  drive only; no pty this round).
+### Top-10 worst problems (carry forward)
+1. No live-terminal visual QA of colored output (tiers verified programmatically only).
+2. Wordmark is fixed 5x5 font — words >19 chars exceed 100 cols; caller must fall back.
+3. clear() still shells out to cls/clear per frame (flicker); no alternate-screen.
+4. ~~Number-mode 'invalid choice' prints below the frame~~ FIXED this round
+   (check 18 pins it).
+5. Mascots are static block art; no animation or per-theme color variation.
+6. previews/ dir untracked decision still open (evidence PNGs are tracked).
+7. evaluate.py token-loading check fails whenever HF_TOKEN is set in env
+   (check isolates itself; ambient env still affects dry-run paths).
+8. Skill bundled themes.py is a copy — drift risk; repo now 9 themes.
+9. Selected-row contrast floor pinned at 4.5:1 by check 16.
+10. Evaluator location is load-bearing: moving .rsidd/evaluate.py again breaks
+    ROOT resolution (round 009 was exactly this).
+### Lessons
+- Snapshot BEFORE the work (right after `rsidd round`), not after — the
+  ratio gate is only meaningful against a pre-work baseline.
+### Scores
+- Correctness 100 · Robustness 100 · Perf - · UX 100 (parent: evaluator 18/18,
+  gate test-cmd PASSED, verdict KEEP)

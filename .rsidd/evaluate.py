@@ -471,6 +471,74 @@ def t_theme_persist():
     return "save/load round-trip, precedence (--theme > env > file > default), garbage-safe"
 
 
+# 18. Feature: invalid number-mode input is shown inline INSIDE the frame.
+#     Old behavior: print("invalid choice") landed below the drawn frame and
+#     the next clear()+redraw wiped it (select() never redrew at all until
+#     the next input). Now LAST_ERROR is rendered as a themed error-role line
+#     inside the panel on the next redraw, and is cleared on valid input.
+def t_invalid_choice_redraw():
+    import builtins
+    sys.path.insert(0, str(ROOT))
+    import themes as T
+    import tui
+    tui.init_theme("sakura", no_color=True)  # deterministic plain mode
+    orig_out, orig_clear, orig_print = tui.out, tui.clear, builtins.print
+    captured, strays = [], []  # frame lines vs everything else via print
+
+    def fake_out(line=""):
+        captured.append(line)
+
+    def fake_print(*a, **k):
+        strays.append(" ".join(str(x) for x in a))
+
+    setattr(tui, "out", fake_out)
+    setattr(tui, "clear", lambda: None)  # headless: no console wipe
+    builtins.print = fake_print
+    try:
+        # --- select(): invalid '99' then valid '2'
+        tui.LAST_ERROR = None
+        inputs = iter(["99", "2"])
+        setattr(tui, "input", lambda prompt="": next(inputs))
+        picked = tui.select("t", ["a", "b", "c"], lambda it, s: it, arrows=False)
+        assert picked == "b", f"select returned {picked!r}, expected 'b'"
+        err_frames = [ln for ln in captured if "invalid choice" in ln]
+        assert err_frames, "error message never rendered inside the frame"
+        assert "'99'" in err_frames[0], f"error lacks the bad input: {err_frames[0]!r}"
+        # must be panel body lines (inside the box), not stray prints
+        assert all("\u2502" in ln for ln in err_frames), \
+            f"error rendered outside the panel box: {err_frames[0]!r}"
+        assert not any("invalid choice" in s for s in strays), \
+            "'invalid choice' still printed outside the frame"
+        assert tui.LAST_ERROR is None, "LAST_ERROR not cleared on valid input"
+        # --- options_screen(): 'abc' and out-of-range '9' inline, then valid
+        captured.clear()
+        opts = [{"key": "dry_run", "label": "d", "on": False}]
+        inputs = iter(["abc", "9", "1", "c"])
+        setattr(tui, "input", lambda prompt="": next(inputs))
+        res = tui.options_screen(opts, arrows=False)
+        assert res == {"dry_run": True}, f"options_screen returned {res!r}"
+        assert opts[0]["on"] is True, "valid toggle '1' did not flip the option"
+        errs = [ln for ln in captured if "invalid choice" in ln]
+        assert len(errs) >= 2, f"expected inline errors for 'abc' and '9', got {len(errs)}"
+        assert any("'abc'" in ln for ln in errs), f"error lacks 'abc': {errs!r}"
+        assert any("\u2502" in ln for ln in errs), "options error outside the panel box"
+        assert not any("invalid choice" in s for s in strays), \
+            "options_screen still printed 'invalid choice' outside the frame"
+        # --- width cap: every frame line (incl. error) stays <= 100 cols
+        for ln in captured:
+            if T.visible_width(ln) > 100:
+                raise AssertionError(f"frame line > 100 cols: {ln[:60]!r}")
+    finally:
+        setattr(tui, "out", orig_out)
+        setattr(tui, "clear", orig_clear)
+        builtins.print = orig_print
+        try:
+            delattr(tui, "input")  # remove the module-level shadow
+        except AttributeError:
+            pass
+    return "select+options: inline in-frame error on bad input, cleared on valid"
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -496,6 +564,7 @@ def main():
     check("selection-render", t_selection_render)
     check("text-contrast", t_text_contrast)
     check("theme-persist", t_theme_persist)
+    check("invalid-choice-redraw", t_invalid_choice_redraw)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
