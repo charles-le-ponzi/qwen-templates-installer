@@ -374,3 +374,39 @@ Leaderboard:
 ### Scores
 - Correctness 100 · Robustness 100 · Perf - · UX - (parent: evaluator 20/20,
   gate test-cmd PASSED, verdict KEEP)
+
+## Round 005 (v2 CLI round 005) — 2026-12-13 — polish: mascot accent coloring (verified PRE-EXISTING)
+### Changed
+- Nothing. The recorded job ("mascots rendered in theme accent color on
+  color tiers") was already implemented: themes.mascot_lines() colors every
+  row with the theme accent role on all non-plain tiers and returns the
+  source rows unchanged in plain mode. Verified for sakura/nord/qwen4:
+  truecolor rows carry the exact accent SGR; plain rows are ANSI-free and
+  identical to the source mascot lists.
+### Verified
+- Parent script: mascot_lines() accent SGR present on truecolor tier for
+  3 themes; plain tier byte-identical to source. Top-problem #3 ("mascots
+  static, no per-theme color variation") was STALE — corrected below.
+- env -u HF_TOKEN python .rsidd/evaluate.py -> exit 0 (19/19 at the time;
+  check 14 'mascots' already pins plain-safe rendering).
+### NOT verified
+- Nothing new; no code changed.
+### Notes
+- The top-10 list carried this as open for many rounds; it was fixed in an
+  earlier campaign (round 004-era mascots feature). Corrected in the list.
+- Verdict KEEP with commit 1c26f31 (the last real commit) since no diff
+  was produced this round.
+## Round 006 (v2 CLI round 006) — 2026-12-13 — probe round (controller error)
+### Changed
+- Nothing. The controller recorded a 'test' round while checking whether
+  `rsidd round` refuses a duplicate; it does not (appends). The intent was
+  bookkeeping only — no work was planned or done.
+### Verified
+- `rsidd round` appends rather than refuses duplicates (noted as CLI
+  behavior; not a bug to fix here).
+### Verdict
+- ROLLBACK (total 0): no work, nothing kept. No force-commit. The round
+  exists in the ledger purely for honest history.
+### Lessons
+- Do not probe the state machine with throwaway rounds; use --help or read
+  the CLI source instead. Round records are permanent history.

@@ -107,6 +107,53 @@
       "not_verified": [],
       "commit": null,
       "started_at": "2026-12-13T06:45:14"
+    },
+    {
+      "id": 5,
+      "job": "polish: mascots rendered in theme accent color on color tiers (per-theme color variation), plain mode unchanged",
+      "scope": [
+        "themes.py",
+        "tui.py",
+        ".rsidd/evaluate.py"
+      ],
+      "intent": {
+        "planned_files": [
+          "themes.py",
+          "tui.py",
+          ".rsidd/evaluate.py"
+        ]
+      },
+      "snapshot": null,
+      "verdict": "KEEP",
+      "scores": {
+        "robustness": 100.0,
+        "total": 100.0
+      },
+      "verified": [],
+      "not_verified": [],
+      "commit": "1c26f31",
+      "started_at": "2026-12-13T06:59:47"
+    },
+    {
+      "id": 6,
+      "job": "test",
+      "scope": [
+        "x"
+      ],
+      "intent": {
+        "planned_files": [
+          "x"
+        ]
+      },
+      "snapshot": null,
+      "verdict": "ROLLBACK",
+      "scores": {
+        "total": 0.0
+      },
+      "verified": [],
+      "not_verified": [],
+      "commit": null,
+      "started_at": "2026-12-13T07:02:11"
     }
   ],
   "open_problems": [],
