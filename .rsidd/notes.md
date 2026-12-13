@@ -461,3 +461,14 @@ Leaderboard:
 ### Scores
 - Correctness 100 · Robustness 100 · Perf - · UX 100 (parent: evaluator 20/20,
   gate ratio 1.038 pre-work baseline, verdict KEEP; dracula visually reviewed)
+
+## Controller's-call decision — 2026-12-13 10:15 ET: INFINITE BUDGET (owner rule)
+Owner: "I want no more overflow, jobs should have infinite budget. This is
+ridiculous." + "for all rsidd projects."
+Action: budget re-armed via the CLI's own State write path (rsidd.state.State.save,
+the sanctioned route — never raw JSON surgery) for ALL rsidd projects:
+max_rounds=1000000, wall_clock_hours=1000000, target_score unchanged.
+Effect: `rsidd round` will never refuse on budget again; status shows no budget
+overflow. Per-fire drain caps (12h wall-clock / 40 rounds per cron fire, owner
+drain rule) are unchanged and remain the only stop condition for a single fire.
+Do NOT re-introduce budget stops in cron prompts or skills.

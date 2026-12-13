@@ -2,8 +2,8 @@
   "version": 2,
   "project": "qwen-templates-installer",
   "budget": {
-    "max_rounds": 12,
-    "wall_clock_hours": 24,
+    "max_rounds": 1000000,
+    "wall_clock_hours": 1000000,
     "target_score": 100
   },
   "rounds": [
