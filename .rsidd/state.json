@@ -28,12 +28,11 @@
       "snapshot": null,
       "verdict": "KEEP",
       "scores": {
-        "ux": 100.0,
         "total": 100.0
       },
       "verified": [],
       "not_verified": [],
-      "commit": null,
+      "commit": "4b863ea",
       "started_at": "2026-12-13T04:30:03"
     },
     {
@@ -52,12 +51,11 @@
       "snapshot": null,
       "verdict": "KEEP",
       "scores": {
-        "ux": 100.0,
         "total": 100.0
       },
       "verified": [],
       "not_verified": [],
-      "commit": null,
+      "commit": "a489407",
       "started_at": "2026-12-13T05:11:40"
     },
     {
@@ -76,12 +74,11 @@
       "snapshot": null,
       "verdict": "KEEP",
       "scores": {
-        "ux": 100.0,
         "total": 100.0
       },
       "verified": [],
       "not_verified": [],
-      "commit": null,
+      "commit": "7943241",
       "started_at": "2026-12-13T05:55:43"
     },
     {
@@ -100,12 +97,11 @@
       "snapshot": null,
       "verdict": "KEEP",
       "scores": {
-        "robustness": 100.0,
         "total": 100.0
       },
       "verified": [],
       "not_verified": [],
-      "commit": null,
+      "commit": "1c26f31",
       "started_at": "2026-12-13T06:45:14"
     },
     {
@@ -172,12 +168,11 @@
       "snapshot": null,
       "verdict": "KEEP",
       "scores": {
-        "ux": 100.0,
         "total": 100.0
       },
       "verified": [],
       "not_verified": [],
-      "commit": null,
+      "commit": "ff12d88",
       "started_at": "2026-12-13T07:05:31"
     }
   ],
