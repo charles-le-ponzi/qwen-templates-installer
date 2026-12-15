@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Theme engine for the ponzles installer TUI (design-spec.md v1.0).
 
-Stdlib only. Seven themed palettes (semantic roles), ANSI helpers with
+Stdlib only. Themed palettes (semantic roles), ANSI helpers with
 truecolor / 256 / 16 / plain tiers, a 5-row pixel font for gradient wordmarks,
 rounded panels with embedded titles, a full-width status bar, and themed
 list rendering. Plain mode (NO_COLOR / non-TTY / --no-color) keeps layout,
@@ -179,6 +179,24 @@ THEMES = {
             "  \u2588\u2580\u2580\u2580\u2580\u2580\u2580\u2580\u2588  ",
             "   \u2588\u2580\u2580\u2580\u2580\u2580\u2588   ",
             "    \u2580\u2580\u2580\u2580\u2580    ",
+        ],
+    },
+    "monokai": {
+        "bg": "#272822", "panel": "#1e1f1a", "border": "#75715e",
+        "title": "#e6db74", "accent": "#a6e22e",
+        "selected_bg": "#f92672", "selected_fg": "#272822",
+        "text": "#f8f8f2", "muted": "#75715e",
+        "success": "#a6e22e", "error": "#f92672", "warning": "#fd971f",
+        "gradient": ["#66d9ef", "#a6e22e", "#e6db74", "#f92672"],
+        "gradient_axis": "h", "deco": "\u25c6 \u25c7",
+        "mascot": [
+            "      (  )   (  ",
+            "       ( )   ( )",
+            "      ( )   ( ) ",
+            "    \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
+            "    \u2502 \u2588\u2588\u2588\u2588\u2588\u2588\u2588 \u2502\u2510",
+            "    \u2502 \u2588\u2588\u2588\u2588\u2588\u2588\u2588 \u2502\u2518",
+            "    \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518",
         ],
     },
 }
