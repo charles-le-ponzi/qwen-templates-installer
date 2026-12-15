@@ -63,6 +63,14 @@ THEME = T.THEMES[T.DEFAULT_THEME]
 RENDERER = T.Renderer(THEME, "plain")  # safe default; init_theme() rebuilds
 LAST_ERROR = None  # invalid-input text; rendered inline in-frame on next redraw
 HELP_OPEN = False  # True while the keybindings help overlay is shown
+# Scrolling-viewport cap (round 015): the maximum number of list rows select()
+# shows at once. Lists longer than this render as a window of MAX_LIST_ROWS
+# rows around the cursor plus two indicator lines ('N above' / 'M below'), so
+# the panel body height stays CONSTANT for a given list size while scrolling.
+# 10 keeps the tallest panel (cap + 2 indicators + error slot = 13 body rows)
+# comfortably below the header+panel+status frame budget; a model list of 30
+# shows 10 rows per frame.
+MAX_LIST_ROWS = 10
 
 
 def init_theme(name=None, no_color=False):
@@ -330,7 +338,17 @@ def select(title, items, render, arrows):
     one error slot (blank when clean), so the frame height is constant.
     '?' (or 'h' in arrow mode) toggles a themed keybindings help panel drawn
     in place of the list body; in number mode '?'/'h' are intercepted as
-    input text before digit validation."""
+    input text before digit validation.
+
+    Scrolling viewport (round 015): lists of at most MAX_LIST_ROWS items
+    render exactly as before (full list, no indicators). Longer lists render
+    as a window of MAX_LIST_ROWS rows around the cursor (window clamps at the
+    list edges, cursor always inside) plus BOTH indicator lines -- '▲ N above'
+    / '▼ M below' (muted role, counts may be 0 at the edges) -- so the body
+    height stays constant for a given list size while scrolling. Numbering
+    stays ABSOLUTE (1..len(items)): typed numbers remain valid regardless of
+    the visible window, and selecting an out-of-window item works in both
+    modes (arrow mode wraps as before; the window simply follows the cursor)."""
     global LAST_ERROR, HELP_OPEN
     LAST_ERROR = None
     HELP_OPEN = False
@@ -353,8 +371,41 @@ def select(title, items, render, arrows):
         if HELP_OPEN:
             body = help_body(help_mode)
         else:
-            body = T.render_list(items, idx, THEME, render,
-                                 arrows, WIDTH - 4, RENDERER)
+            if len(items) <= MAX_LIST_ROWS:
+                # Short list: render EXACTLY as before -- full list, no
+                # viewport indicators (byte-identical legacy path).
+                body = T.render_list(items, idx, THEME, render,
+                                     arrows, WIDTH - 4, RENDERER)
+            else:
+                # Scrolling viewport: a window of MAX_LIST_ROWS rows around
+                # the cursor, clamped at the list edges (cursor always inside).
+                start = min(max(0, idx - MAX_LIST_ROWS // 2),
+                            len(items) - MAX_LIST_ROWS)
+                window = items[start:start + MAX_LIST_ROWS]
+                if arrows:
+                    # Arrow mode: reuse T.render_list on the slice with a
+                    # cursor position relative to the window -- identical
+                    # styling to the legacy path, just fewer rows.
+                    rows = T.render_list(window, idx - start, THEME, render,
+                                         True, WIDTH - 4, RENDERER)
+                else:
+                    # Number mode: ABSOLUTE numbering (1..len(items)), so
+                    # typed numbers stay valid whatever the window shows.
+                    # role()/fg() match T.render_list's exact styling.
+                    rows = []
+                    for j, item in enumerate(window):
+                        num = RENDERER.role("accent", "%d)" % (start + j + 1))
+                        rows.append(num + " "
+                                    + RENDERER.role("text", render(item, False)))
+                above = RENDERER.role("muted", "  \u25b2 %d above" % start)
+                below = RENDERER.role(
+                    "muted", "  \u25bc %d below"
+                    % (len(items) - start - MAX_LIST_ROWS))
+                # Both indicator lines are ALWAYS rendered while the list
+                # overflows (counts may be 0 at the edges), so the body
+                # height is constant for a given list size at every scroll
+                # position -- the panel geometry never shifts while scrolling.
+                body = [above] + rows + [below]
             body = body + error_lines()
         for ln in T.panel(title, body, THEME, WIDTH, RENDERER):
             out(ln)

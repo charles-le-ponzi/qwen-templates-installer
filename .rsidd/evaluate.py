@@ -1093,6 +1093,152 @@ def t_theme_schema():
             f"selected pair >= 3:1 (worst {worst:.2f}:1 {worst_name})")
 
 
+# 25. Feature: scrolling viewport in select() for long lists (round 015).
+#     Lists of at most tui.MAX_LIST_ROWS items render EXACTLY as before
+#     (byte-identical legacy path: full list, no indicators). Longer lists
+#     render as a window of MAX_LIST_ROWS rows around the cursor (clamped at
+#     the list edges, cursor always inside) plus BOTH indicator lines
+#     ('▲ N above' / '▼ M below', muted role) ALWAYS present while the list
+#     overflows, so the body height is constant for a given list size while
+#     scrolling. Numbering stays ABSOLUTE (1..len(items)) and out-of-window
+#     selection works in number mode. Harness mirrors t_help_overlay /
+#     t_panel_height_stable: fake out/clear/read_key/input; clear() delimits
+#     frames.
+def t_scroll_viewport():
+    sys.path.insert(0, str(ROOT))
+    import themes as T
+    import tui
+    tui.init_theme("sakura", no_color=True)  # deterministic plain mode
+    cap = tui.MAX_LIST_ROWS
+    items = ["item-%02d" % i for i in range(30)]
+    render = lambda it, sel: it
+    orig_out, orig_clear = tui.out, tui.clear
+    frames, cur, all_lines = [], [], []
+
+    def flush():
+        if cur:  # first clear() of a screen has nothing pending
+            frames.append(list(cur))
+            all_lines.extend(cur)
+            cur.clear()
+
+    def fake_out(line=""):
+        cur.append(line)
+
+    def fake_clear():
+        flush()
+
+    def body_item_rows(frame):
+        # panel body lines showing list items (│-bordered, label inside)
+        return [ln for ln in frame
+                if "│" in ln and "item-" in ln]
+
+    def frame_labels(frame):
+        return [ln.split("item-")[1].split(" ")[0]
+                for ln in body_item_rows(frame)]
+
+    setattr(tui, "out", fake_out)
+    setattr(tui, "clear", fake_clear)
+    try:
+        # --- short list (3 items): NO indicators, body == render_list rows
+        tui.LAST_ERROR = None
+        inputs = iter(["q"])
+        setattr(tui, "input", lambda prompt="": next(inputs))
+        tui.select("t", items[:3], render, arrows=False)
+        flush()
+        assert len(frames) == 1
+        short = frames[0]
+        assert not any("\u25b2" in ln or "\u25bc" in ln for ln in short), \
+            "short list shows viewport indicators"
+        legacy = T.render_list(items[:3], 0, tui.THEME, render, False,
+                               tui.WIDTH - 4, tui.RENDERER)
+        rows = body_item_rows(short)
+        assert len(rows) == 3, f"short list: {len(rows)} item rows"
+        for row, leg in zip(rows, legacy):
+            extracted = row[2:].rstrip(" │")
+            assert extracted == leg, \
+                f"short-list row differs from T.render_list: {extracted!r} vs {leg!r}"
+        # --- long list, arrow mode: navigate down past the window edge
+        frames.clear()
+        keys = iter(["down"] * 14 + ["enter"])
+        setattr(tui, "read_key", lambda: next(keys))
+        tui.LAST_ERROR = None
+        picked = tui.select("t", items, render, arrows=True)
+        flush()
+        assert picked == items[14], f"arrow select returned {picked!r}"
+        assert len(frames) == 15, f"expected 15 frames, got {len(frames)}"
+        for fi, frame in enumerate(frames):
+            rows = body_item_rows(frame)
+            assert len(rows) == cap, \
+                f"frame {fi}: body shows {len(rows)} item rows, expected {cap}"
+            ups = [ln for ln in frame if "\u25b2" in ln]
+            downs = [ln for ln in frame if "\u25bc" in ln]
+            assert len(ups) == 1 and "\u2502" in ups[0], \
+                f"frame {fi}: missing/misplaced 'above' indicator"
+            assert len(downs) == 1 and "\u2502" in downs[0], \
+                f"frame {fi}: missing/misplaced 'below' indicator"
+            cur_lines = [ln for ln in frame if "\u25b8" in ln]
+            assert len(cur_lines) == 1, \
+                f"frame {fi}: expected 1 cursor row, got {len(cur_lines)}"
+            assert ("item-%02d" % fi) in cur_lines[0], \
+                f"frame {fi}: cursor not on item {fi}: {cur_lines[0]!r}"
+            labels = frame_labels(frame)
+            assert len(labels) == cap and ("%02d" % fi) in labels, \
+                f"frame {fi}: cursor item outside the visible window: {labels}"
+            # indicator counts match the window position
+            first = int(labels[0])
+            assert (" %d above" % first) in ups[0], \
+                f"frame {fi}: 'above' count wrong: {ups[0]!r}"
+            assert (" %d below" % (29 - first - cap + 1)) in downs[0], \
+                f"frame {fi}: 'below' count wrong: {downs[0]!r}"
+        # window followed the cursor: frame 0 starts at item 00, frame 14 later
+        assert frame_labels(frames[0])[0] == "00"
+        assert int(frame_labels(frames[14])[0]) > 0, \
+            "window did not follow the cursor down"
+        # --- long list, number mode: absolute numbering + out-of-window pick
+        frames.clear()
+        inputs = iter(["25"])
+        setattr(tui, "input", lambda prompt="": next(inputs))
+        tui.LAST_ERROR = None
+        picked = tui.select("t", items, render, arrows=False)
+        flush()
+        assert picked == items[24], f"number select returned {picked!r}"
+        assert len(frames) == 1
+        nf = frames[0]
+        labels = frame_labels(nf)
+        assert labels == ["%02d" % i for i in range(cap)], \
+            f"number window wrong: {labels}"
+        # window rows are byte-identical to the legacy number-mode rendering
+        legacy = T.render_list(items, 0, tui.THEME, render, False,
+                               tui.WIDTH - 4, tui.RENDERER)
+        rows = body_item_rows(nf)
+        for row, leg in zip(rows, legacy[:cap]):
+            extracted = row[2:].rstrip(" │")
+            assert extracted == leg, \
+                f"number row differs from T.render_list: {extracted!r} vs {leg!r}"
+        assert any("25)" in ln for ln in rows) is False, \
+            "out-of-window number leaked into the frame"
+        # --- width cap: every drawn line (all frames, both modes) <= 100 cols
+        for ln in all_lines:
+            if T.visible_width(ln) > 100:
+                raise AssertionError(f"frame line > 100 cols: {ln[:60]!r}")
+    finally:
+        setattr(tui, "out", orig_out)
+        setattr(tui, "clear", orig_clear)
+        tui.HELP_OPEN = False
+        try:
+            delattr(tui, "input")
+        except AttributeError:
+            pass
+        try:
+            delattr(tui, "read_key")
+        except AttributeError:
+            pass
+    return (f"30-item list: {cap}-row window follows cursor, both indicators "
+            "always present (constant body height), absolute numbering, "
+            "out-of-window number pick ok; short list byte-identical to "
+            "T.render_list; <=100 cols")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -1125,6 +1271,7 @@ def main():
     check("help-overlay", t_help_overlay)
     check("deco-divider", t_deco_divider)
     check("theme-schema", t_theme_schema)
+    check("scroll-viewport", t_scroll_viewport)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

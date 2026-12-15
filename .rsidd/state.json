@@ -364,12 +364,39 @@
         ]
       },
       "snapshot": null,
+      "verdict": "KEEP",
+      "scores": {
+        "total": 100.0
+      },
+      "verified": [
+        "evaluator 24/24 SCORE 100 incl. new theme-schema check; deterministic (byte-identical double run); additive-only diff +38 lines, 23 existing checks untouched; guard ratio 1.006 KEEP; parent negative-path probe: bad hex '#xyz' caught, 1.15:1 selected pair caught"
+      ],
+      "not_verified": [
+        "child did not run negative-path probe itself (parent did, in-memory, no disk mutation); live-terminal rendering"
+      ],
+      "commit": "03ab270",
+      "started_at": "2026-12-15T04:34:35"
+    },
+    {
+      "id": 15,
+      "job": "feature/content: scrolling viewport pattern for long lists - select() windows the item list around the cursor with up/down overflow indicators when items exceed the panel body cap; short lists render byte-identical; evaluator check scroll-viewport",
+      "scope": [
+        "tui.py",
+        ".rsidd/evaluate.py"
+      ],
+      "intent": {
+        "planned_files": [
+          "tui.py",
+          ".rsidd/evaluate.py"
+        ]
+      },
+      "snapshot": null,
       "verdict": null,
       "scores": {},
       "verified": [],
       "not_verified": [],
       "commit": null,
-      "started_at": "2026-12-15T04:34:35"
+      "started_at": "2026-12-15T04:50:37"
     }
   ],
   "open_problems": [],
