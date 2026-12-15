@@ -726,6 +726,99 @@ def t_wordmark_width_safe():
             f"{len(THEMES_ORDER)} themes checked")
 
 
+# 21. Feature: constant panel height between error and clean states (round 009).
+#     An invalid number-mode choice sets LAST_ERROR; the inline error line
+#     must NOT grow the panel (old bug: body = body + error_lines() appended
+#     one row, shifting the whole frame below). The panel body always reserves
+#     one error slot -- a blank line when LAST_ERROR is None -- so the total
+#     frame line count is IDENTICAL in the clean and error states, and the
+#     error text renders inside the panel borders. Harness mirrors
+#     t_invalid_choice_redraw: fake out/clear/input; every redraw starts with
+#     clear(), so clear() delimits frames.
+def t_panel_height_stable():
+    sys.path.insert(0, str(ROOT))
+    import themes as T
+    import tui
+    tui.init_theme("sakura", no_color=True)  # deterministic plain mode
+    orig_out, orig_clear = tui.out, tui.clear
+    frames, cur, all_lines = [], [], []  # one frame per redraw; all lines ever drawn
+
+    def flush():
+        if cur:  # first clear() of a screen has nothing pending
+            frames.append(list(cur))
+            all_lines.extend(cur)
+            cur.clear()
+
+    def fake_out(line=""):
+        cur.append(line)
+
+    def fake_clear():
+        flush()
+
+    def assert_inside_panel(frame, needle, label):
+        hits = [ln for ln in frame if needle in ln]
+        assert hits, f"{label}: error text {needle!r} never rendered"
+        i = frame.index(hits[0])
+        assert "\u2502" in hits[0], \
+            f"{label}: error line is not a panel body line: {hits[0]!r}"
+        assert any("\u256d" in ln for ln in frame[:i]), \
+            f"{label}: no panel top border above the error line"
+        assert any("\u2570" in ln for ln in frame[i + 1:]), \
+            f"{label}: no panel bottom border below the error line"
+
+    def assert_stable(clean, err, label):
+        assert len(clean) == len(err), (
+            f"{label}: panel height changed with the error: "
+            f"clean {len(clean)} lines vs error {len(err)} lines")
+        assert not any("invalid choice" in ln for ln in clean), \
+            f"{label}: clean frame contains error text (states not distinct)"
+        assert any("invalid choice" in ln for ln in err), \
+            f"{label}: error frame lacks the error text"
+
+    setattr(tui, "out", fake_out)
+    setattr(tui, "clear", fake_clear)
+    try:
+        # --- select(): frame 1 clean, frame 2 error state (bad '99', then '2')
+        tui.LAST_ERROR = None
+        inputs = iter(["99", "2"])
+        setattr(tui, "input", lambda prompt="": next(inputs))
+        picked = tui.select("t", ["a", "b", "c"], lambda it, s: it, arrows=False)
+        assert picked == "b", f"select returned {picked!r}, expected 'b'"
+        flush()  # final (error-state) frame
+        assert len(frames) == 2, f"select: expected 2 frames, got {len(frames)}"
+        assert_stable(frames[0], frames[1], "select")
+        assert_inside_panel(frames[1], "invalid choice", "select")
+        assert_inside_panel(frames[1], "'99'", "select")
+        # --- options_screen(): clean frame, error frame (bad 'abc', then 'c')
+        frames.clear()
+        opts = [{"key": "dry_run", "label": "d", "on": False}]
+        inputs = iter(["abc", "c"])
+        setattr(tui, "input", lambda prompt="": next(inputs))
+        res = tui.options_screen(opts, arrows=False)
+        # 'abc' -> error frame; 'c' -> confirm without toggling (on stays False)
+        assert res == {"dry_run": False}, f"options_screen returned {res!r}"
+        flush()  # final (error-state) frame
+        assert len(frames) == 2, \
+            f"options_screen: expected 2 frames, got {len(frames)}"
+        assert_stable(frames[0], frames[1], "options_screen")
+        assert_inside_panel(frames[1], "invalid choice", "options_screen")
+        assert_inside_panel(frames[1], "'abc'", "options_screen")
+        # --- width cap: every drawn line (both states) stays <= 100 cols
+        for ln in all_lines:
+            if T.visible_width(ln) > 100:
+                raise AssertionError(f"frame line > 100 cols: {ln[:60]!r}")
+    finally:
+        setattr(tui, "out", orig_out)
+        setattr(tui, "clear", orig_clear)
+        try:
+            delattr(tui, "input")  # remove the module-level shadow
+        except AttributeError:
+            pass
+    return ("select+options: clean and error frames same line count; "
+            "error slot reserved (blank when clean); error inside panel "
+            "borders; <=100 cols")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -754,6 +847,7 @@ def main():
     check("invalid-choice-redraw", t_invalid_choice_redraw)
     check("alt-screen-pattern", t_alt_screen_pattern)
     check("wordmark-width-safe", t_wordmark_width_safe)
+    check("panel-height-stable", t_panel_height_stable)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

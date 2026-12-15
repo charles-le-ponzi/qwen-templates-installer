@@ -17,7 +17,9 @@ Or via the installer:  python caplift_setup.py --tui
 Themed rendering (themes.py): pixel wordmark header, rounded panels with
 embedded titles, '▸' cursor + bold accent selection or numbered lists, status
 bar. Invalid number-mode input sets LAST_ERROR, rendered as a themed inline
-error line inside the panel on the next redraw (cleared by valid input).
+error line inside the panel on the next redraw (cleared by valid input). The
+panel body always reserves one error slot (blank when clean), so the frame
+height is constant and nothing below the panel ever shifts.
 Themes: sakura (default), bubblegum, catppuccin, tokyo, omarchy, pika,
 gruvbox, qwen4.  --theme NAME / TUI_THEME env / --list-themes / --no-color.
 Theme choice persists: last successful --theme is saved to
@@ -250,9 +252,14 @@ def status(left, right):
 
 
 def error_lines():
-    """Themed inline error line(s) for LAST_ERROR, or []. Plain-safe."""
+    """Exactly one inline error-slot line. Plain-safe, <= WIDTH cols.
+
+    LAST_ERROR set -> themed error text; otherwise a blank spacer line.
+    The slot is ALWAYS reserved in the panel body (select/options_screen),
+    so the panel height is constant between the error and clean states and
+    the frame geometry never shifts when an error appears or clears."""
     if not LAST_ERROR:
-        return []
+        return [""]
     msg = RENDERER.role("error", "! " + str(LAST_ERROR))
     return [T.clip(msg, WIDTH)]
 
@@ -265,7 +272,8 @@ def select(title, items, render, arrows):
     Arrow mode: up/down (or j/k) move, Enter/Space select, q/Esc cancel.
     Number mode: type the number, q cancels. Invalid input sets LAST_ERROR,
     which is rendered as an inline error line inside the panel on the next
-    redraw (never printed below the frame)."""
+    redraw (never printed below the frame). The panel body always reserves
+    one error slot (blank when clean), so the frame height is constant."""
     global LAST_ERROR
     LAST_ERROR = None
     if not items:
@@ -322,7 +330,9 @@ def options_screen(opt_items, arrows):
     option or activates CONFIRM, q/Esc cancels.
     Number mode: 'N' or 'tN' toggles option N, 'c' confirms, 'q' cancels.
     Invalid input sets LAST_ERROR, rendered inline inside the panel on the
-    next redraw (never printed below the frame)."""
+    next redraw (never printed below the frame). The panel body always
+    reserves one error slot (blank when clean), so the frame height is
+    constant."""
     global LAST_ERROR
     LAST_ERROR = None
     confirm_label = ">> CONFIRM && RUN << "

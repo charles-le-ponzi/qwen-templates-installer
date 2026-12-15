@@ -208,6 +208,36 @@
       ],
       "commit": null,
       "started_at": "2026-12-14T21:20:09"
+    },
+    {
+      "id": 9,
+      "job": "polish/UX: constant panel height when inline error shows - reserve error slot in select/options panels + lock with new evaluator check panel-height-stable",
+      "scope": [
+        "tui.py",
+        ".rsidd/evaluate.py"
+      ],
+      "intent": {
+        "planned_files": [
+          "tui.py",
+          ".rsidd/evaluate.py"
+        ]
+      },
+      "snapshot": null,
+      "verdict": "KEEP",
+      "scores": {
+        "total": 100.0
+      },
+      "verified": [
+        "evaluator 21/21 SCORE 100 incl. new panel-height-stable check (clean vs error frames same line count, error inside panel borders)",
+        "error_lines() returns exactly 1 line in both states (probe: plain + truecolor tiers); panel height 5==5",
+        "invalid-choice-redraw still passes; tui.py --help exit 0; minimal diff (error slot reserved, blank when clean)"
+      ],
+      "not_verified": [
+        "interactive arrow-mode rendering on a real TTY (headless harness only)",
+        "live-terminal visual QA"
+      ],
+      "commit": null,
+      "started_at": "2026-12-14T21:36:26"
     }
   ],
   "open_problems": [],
