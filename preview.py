@@ -38,6 +38,9 @@ def render_frame(name, theme, tier):
     mascot = T.mascot_lines(theme, r)
     if mascot:
         lines.extend(T.center_lines(mascot, WIDTH))
+    # Themed deco divider under the mascot (round 013), mirroring
+    # tui.header_lines() so previews stay in sync with the real frames.
+    lines.append(T.deco_divider(theme, r, WIDTH))
     lines.append("")
     lines.extend(T.panel("Step 1/3 - Which template family?",
                          T.render_list(ITEMS, 0, theme,

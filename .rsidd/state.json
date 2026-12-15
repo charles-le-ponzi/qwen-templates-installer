@@ -391,12 +391,41 @@
         ]
       },
       "snapshot": null,
+      "verdict": "KEEP",
+      "scores": {
+        "total": 100.0
+      },
+      "verified": [
+        "evaluator 25/25 SCORE 100 incl. new scroll-viewport check; deterministic (byte-identical double run); guard ratio 1.035 KEEP; short-list rendering byte-identical to T.render_list (asserted in-check, both modes); 10-row window follows cursor across 14 downs; out-of-window number pick 25 -> items[24]; both indicators always present while overflowing (constant body height); <=100 cols every line; plain tier ANSI-free; tui.py --list-themes/--help exit 0"
+      ],
+      "not_verified": [
+        "real interactive TTY arrow-key behavior (headless fake-key harness only); truecolor-tier rendering of indicators (plain-only smoke; role() tier-safe by construction)"
+      ],
+      "commit": "9d51280",
+      "started_at": "2026-12-15T04:50:37"
+    },
+    {
+      "id": 16,
+      "job": "polish/previews: preview freshness - add the deco divider to preview.py render_frame (mirrors tui.py header), regenerate all theme previews, evaluator check previews-fresh (on-disk .txt byte-identical to a fresh plain-tier render_frame per theme)",
+      "scope": [
+        "preview.py",
+        ".rsidd/evaluate.py",
+        "previews"
+      ],
+      "intent": {
+        "planned_files": [
+          "preview.py",
+          ".rsidd/evaluate.py",
+          "previews"
+        ]
+      },
+      "snapshot": null,
       "verdict": null,
       "scores": {},
       "verified": [],
       "not_verified": [],
       "commit": null,
-      "started_at": "2026-12-15T04:50:37"
+      "started_at": "2026-12-15T05:07:50"
     }
   ],
   "open_problems": [],

@@ -1056,6 +1056,35 @@ def t_deco_divider():
             "present, <=100 cols; header ends with it; select() frame carries it")
 
 
+# Feature: previews on disk are fresh (round 016). Every
+#     previews/<theme>.txt must match a fresh plain-tier render from
+#     preview.render_frame byte-for-byte — otherwise the committed previews
+#     have drifted from the header build (e.g. a header change like the
+#     round-013 deco divider that previews never picked up). Fix by running
+#     `python preview.py`. Line endings: preview.py writes with the default
+#     newline translation (CRLF on Windows); reading with universal newlines
+#     normalizes to LF, so the comparison against the '\n'-joined frame is
+#     exact — no other normalization.
+def t_previews_fresh():
+    import preview as _P
+    stale = []
+    for name in THEMES_ORDER:
+        path = ROOT / "previews" / f"{name}.txt"
+        if not path.exists():
+            stale.append(f"{name} (file missing)")
+            continue
+        fresh = "\n".join(_P.render_frame(name, _T.THEMES[name], "plain")) + "\n"
+        with open(path, encoding="utf-8") as fh:
+            on_disk = fh.read()
+        if on_disk != fresh:
+            stale.append(name)
+    assert not stale, (
+        "stale previews — regenerate with: python preview.py: "
+        + ", ".join(stale))
+    return (f"{len(THEMES_ORDER)} previews byte-identical to fresh plain "
+            "renders (previews/*.txt)")
+
+
 # 24. Feature: every theme's color schema is well-formed (round 014). All
 #     12 color roles must be valid #rrggbb hex — a malformed value would
 #     crash truecolor SGR building or paint the wrong color silently — and
@@ -1270,6 +1299,7 @@ def main():
     check("panel-height-stable", t_panel_height_stable)
     check("help-overlay", t_help_overlay)
     check("deco-divider", t_deco_divider)
+    check("previews-fresh", t_previews_fresh)
     check("theme-schema", t_theme_schema)
     check("scroll-viewport", t_scroll_viewport)
 
