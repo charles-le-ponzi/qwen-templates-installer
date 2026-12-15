@@ -206,7 +206,7 @@
         "256/16-color tier appearance (evaluator does not test these)",
         "live-terminal visual QA"
       ],
-      "commit": null,
+      "commit": "0e156a6",
       "started_at": "2026-12-14T21:20:09"
     },
     {
@@ -236,7 +236,7 @@
         "interactive arrow-mode rendering on a real TTY (headless harness only)",
         "live-terminal visual QA"
       ],
-      "commit": null,
+      "commit": "83ceffc",
       "started_at": "2026-12-14T21:36:26"
     },
     {
@@ -263,7 +263,7 @@
       "not_verified": [
         "captured-stdout-tail diagnostic path unexercised (no check currently fails)"
       ],
-      "commit": null,
+      "commit": "ec7af3c",
       "started_at": "2026-12-14T21:54:37"
     },
     {
@@ -290,7 +290,7 @@
       "not_verified": [
         "interactive TUI behavior beyond evaluator coverage"
       ],
-      "commit": null,
+      "commit": "355698f",
       "started_at": "2026-12-14T22:13:08"
     },
     {
@@ -320,7 +320,7 @@
         "live interactive TTY keystrokes (headless faked read_key/input harness only)",
         "live-terminal visual QA of the help panel"
       ],
-      "commit": null,
+      "commit": "b267dd4",
       "started_at": "2026-12-14T22:22:03"
     }
   ],
