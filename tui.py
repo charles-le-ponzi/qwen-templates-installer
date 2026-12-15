@@ -250,6 +250,9 @@ def header_lines():
     mascot = T.mascot_lines(THEME, RENDERER)
     if mascot:
         lines.extend(T.center_lines(mascot, WIDTH))
+    # Themed deco divider under the mascot (round 013): every screen calls
+    # header_lines(), so the divider renders on every frame.
+    lines.append(T.deco_divider(THEME, RENDERER, WIDTH))
     return lines
 
 

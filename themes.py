@@ -585,6 +585,30 @@ def mascot_lines(theme, renderer=None, color_role="accent"):
     return [r.fg(hexv, ln) for ln in mascot]
 
 
+def deco_divider(theme, renderer=None, width=MAX_WIDTH):
+    """Themed deco divider line for the header (round 013).
+
+    A box-drawing fill line with the theme's deco glyphs centered in it,
+    e.g. '\u2500\u2500\u2500 \u2740 \u2726 \u2500\u2500\u2500'. Appended under the
+    mascot on every screen (tui.header_lines ends with it). Plain mode
+    keeps the glyphs and layout, drops color (no ANSI). Always returns
+    exactly one line whose visible width is <= width. Missing/empty deco
+    falls back to a plain fill line.
+    """
+    r = renderer or Renderer(theme, detect_tier())
+    glyphs = " ".join((theme.get("deco") or "").split())
+    mid = (" " + glyphs + " ") if glyphs else ""
+    fill = max(0, width - visible_width(mid))
+    left = fill // 2
+    right = fill - left
+    if r.tier == "plain":
+        return clip("\u2500" * left + mid + "\u2500" * right, width)
+    body = (r.fg(theme.get("muted") or theme["border"], "\u2500" * left)
+            + r.fg(theme["title"], mid)
+            + r.fg(theme.get("muted") or theme["border"], "\u2500" * right))
+    return clip(body, width)
+
+
 # --------------------------------------------------------------------------
 # Panel (rounded box, embedded title)
 # --------------------------------------------------------------------------

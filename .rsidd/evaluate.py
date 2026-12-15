@@ -984,6 +984,78 @@ def t_help_overlay():
             "byte-compatible; '? help' hint in status bars; <=100 cols")
 
 
+# 23. Feature: themed deco divider under the header mascot (round 013).
+#     themes.deco_divider() builds ONE box-drawing fill line with the
+#     theme's deco glyphs centered in it. tui.header_lines() must END with
+#     it (every screen calls header_lines(), so every frame carries the
+#     divider). Contracts: plain tier ANSI-free; styled tiers contain the
+#     deco glyphs and ANSI; visible width <= the requested width for all
+#     themes at width 100 and at a narrower width; end-to-end: a real
+#     select() frame (plain mode) contains the divider line.
+def t_deco_divider():
+    sys.path.insert(0, str(ROOT))
+    import themes as T
+    import tui
+    for name in THEMES_ORDER:
+        th = T.THEMES[name]
+        deco = (th.get("deco") or "").split()
+        assert deco, f"{name}: missing deco glyphs"
+        # --- plain: no ANSI, <= 100 cols, every deco glyph present
+        p = T.deco_divider(th, T.Renderer(th, "plain"), 100)
+        assert "\x1b" not in p, f"{name}: plain divider emitted ANSI"
+        assert T.visible_width(p) <= 100, \
+            f"{name}: plain divider width {T.visible_width(p)} > 100"
+        for g in deco:
+            assert g in p, f"{name}: divider missing deco glyph {g!r}: {p!r}"
+        # --- narrow width honored + clipped-safe
+        p60 = T.deco_divider(th, T.Renderer(th, "plain"), 60)
+        assert T.visible_width(p60) <= 60, \
+            f"{name}: divider at width 60 is {T.visible_width(p60)} wide"
+        # --- styled tier: ANSI allowed, glyphs survive, still <= 100 cols
+        tc = T.deco_divider(th, T.Renderer(th, "truecolor"), 100)
+        assert "\x1b[" in tc, f"{name}: truecolor divider has no ANSI"
+        assert T.visible_width(tc) <= 100, \
+            f"{name}: truecolor divider width {T.visible_width(tc)} > 100"
+        for g in deco:
+            assert g in T.strip_ansi(tc), \
+                f"{name}: truecolor divider missing deco glyph {g!r}"
+        # --- header integration: header_lines() ends with the divider
+        tui.init_theme(name, no_color=True)  # deterministic plain mode
+        hl = tui.header_lines()
+        assert hl, f"{name}: header_lines() empty"
+        assert hl[-1] == T.deco_divider(th, tui.RENDERER, 100), \
+            f"{name}: header does not end with the deco divider: {hl[-1]!r}"
+    # --- end-to-end: a real select() frame (plain) carries the divider
+    tui.init_theme("sakura", no_color=True)
+    orig_out, orig_clear = tui.out, tui.clear
+    captured = []
+    setattr(tui, "out", lambda line="": captured.append(line))
+    setattr(tui, "clear", lambda: None)
+    try:
+        tui.LAST_ERROR = None
+        inputs = iter(["q"])
+        setattr(tui, "input", lambda prompt="": next(inputs))
+        tui.select("t", ["a"], lambda it, s: it, arrows=False)
+    finally:
+        setattr(tui, "out", orig_out)
+        setattr(tui, "clear", orig_clear)
+        try:
+            delattr(tui, "input")
+        except AttributeError:
+            pass
+    div = T.deco_divider(T.THEMES["sakura"], tui.RENDERER, 100)
+    assert div in captured, "select() frame lacks the deco divider line"
+    i = captured.index(div)
+    assert i > 0, "divider is the first frame line (not under the header)"
+    assert any("\u256d" in ln for ln in captured[i + 1:]), \
+        "divider not above the panel (header order wrong)"
+    for ln in captured:
+        if T.visible_width(ln) > 100:
+            raise AssertionError(f"frame line > 100 cols: {ln[:60]!r}")
+    return (f"{len(THEMES_ORDER)} themes: divider plain ANSI-free, glyphs "
+            "present, <=100 cols; header ends with it; select() frame carries it")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -1014,6 +1086,7 @@ def main():
     check("wordmark-width-safe", t_wordmark_width_safe)
     check("panel-height-stable", t_panel_height_stable)
     check("help-overlay", t_help_overlay)
+    check("deco-divider", t_deco_divider)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
