@@ -1056,6 +1056,43 @@ def t_deco_divider():
             "present, <=100 cols; header ends with it; select() frame carries it")
 
 
+# 24. Feature: every theme's color schema is well-formed (round 014). All
+#     12 color roles must be valid #rrggbb hex — a malformed value would
+#     crash truecolor SGR building or paint the wrong color silently — and
+#     the selected pair (selected_fg on selected_bg, the highlight row
+#     itself) must keep WCAG contrast >= 3:1 so the selected item stays
+#     legible. Gradient stops are covered by t_themes_module; the
+#     text/accent/muted/title/border floors by t_text_contrast.
+def t_theme_schema():
+    import re
+    sys.path.insert(0, str(ROOT))
+    import themes as T
+    color_roles = ("bg", "panel", "border", "title", "accent",
+                   "selected_bg", "selected_fg", "text", "muted",
+                   "success", "error", "warning")
+    hex_re = re.compile(r"#[0-9a-fA-F]{6}")
+    worst = 99.0
+    worst_name = ""
+    for name in THEMES_ORDER:
+        th = T.THEMES[name]
+        for role in color_roles:
+            if role not in th:
+                raise AssertionError(f"theme {name} missing color role {role}")
+            hx = th[role]
+            if not isinstance(hx, str) or not hex_re.fullmatch(hx):
+                raise AssertionError(
+                    f"theme {name} role {role} not #rrggbb: {hx!r}")
+        ratio = _contrast_ratio(th["selected_fg"], th["selected_bg"])
+        if ratio < 3.0:
+            raise AssertionError(
+                f"{name}: selected_fg {th['selected_fg']} on selected_bg "
+                f"{th['selected_bg']} = {ratio:.2f}:1 < 3:1")
+        if ratio < worst:
+            worst, worst_name = ratio, name
+    return (f"{len(THEMES_ORDER)} themes: 12 color roles #rrggbb, "
+            f"selected pair >= 3:1 (worst {worst:.2f}:1 {worst_name})")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -1087,6 +1124,7 @@ def main():
     check("panel-height-stable", t_panel_height_stable)
     check("help-overlay", t_help_overlay)
     check("deco-divider", t_deco_divider)
+    check("theme-schema", t_theme_schema)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

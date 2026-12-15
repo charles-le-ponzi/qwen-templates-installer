@@ -339,12 +339,37 @@
         ]
       },
       "snapshot": null,
+      "verdict": "KEEP",
+      "scores": {
+        "total": 100.0
+      },
+      "verified": [
+        "evaluator 23/23 SCORE 100 incl. new deco-divider check (11 themes: plain ANSI-free, glyphs present, <=100 cols, header ends with divider, select() frame carries it); guard ratio 1.011 KEEP; diff insertions-only 123 lines; tui.py --list-themes/--help exit 0; piped --no-arrows smoke frame shows divider"
+      ],
+      "not_verified": [
+        "live interactive TTY rendering of truecolor/256/16 tiers (headless evaluator only); actual install run against LM Studio (no models in env)"
+      ],
+      "commit": "b79c03b",
+      "started_at": "2026-12-15T04:16:49"
+    },
+    {
+      "id": 14,
+      "job": "harden/evaluator: theme schema check - validate all 12 color roles are #rrggbb hex for every theme + selected_fg/selected_bg contrast floor 3:1 (WCAG large-text equivalent)",
+      "scope": [
+        ".rsidd/evaluate.py"
+      ],
+      "intent": {
+        "planned_files": [
+          ".rsidd/evaluate.py"
+        ]
+      },
+      "snapshot": null,
       "verdict": null,
       "scores": {},
       "verified": [],
       "not_verified": [],
       "commit": null,
-      "started_at": "2026-12-15T04:16:49"
+      "started_at": "2026-12-15T04:34:35"
     }
   ],
   "open_problems": [],
