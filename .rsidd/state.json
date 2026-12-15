@@ -238,9 +238,38 @@
       ],
       "commit": null,
       "started_at": "2026-12-14T21:36:26"
+    },
+    {
+      "id": 10,
+      "job": "harden/evaluator: silence TUI frame leaks from check harnesses during scoring - stdout stays clean, no check behavior change",
+      "scope": [
+        ".rsidd/evaluate.py"
+      ],
+      "intent": {
+        "planned_files": [
+          ".rsidd/evaluate.py"
+        ]
+      },
+      "snapshot": null,
+      "verdict": "KEEP",
+      "scores": {
+        "total": 100.0
+      },
+      "verified": [
+        "evaluator output now exactly 24 lines (2 separators + 21 results + SCORE), zero stray TUI frame lines; was 149 lines/126 stray",
+        "all 21 check names + result details byte-identical pre/post; SCORE 100 (21/21) both runs; eval runtime 5.5s",
+        "failure path keeps captured stdout tail (last 300 chars) in detail for diagnostics"
+      ],
+      "not_verified": [
+        "captured-stdout-tail diagnostic path unexercised (no check currently fails)"
+      ],
+      "commit": null,
+      "started_at": "2026-12-14T21:54:37"
     }
   ],
-  "open_problems": [],
+  "open_problems": [
+    "tui.py module docstring lists only 8 themes (sakura..qwen4) - stale, actual count is 11"
+  ],
   "queue": [],
   "created_at": "2026-12-13T04:13:16",
   "migrated_from": "v1"

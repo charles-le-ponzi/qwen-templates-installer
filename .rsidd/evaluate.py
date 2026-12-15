@@ -9,6 +9,8 @@ Checks are objective: compile, dry-run, unit tests of pure functions, and a
 sandboxed end-to-end test of the template-attach feature. The installer is
 never run against the real LM Studio directory here (dry-run only).
 """
+import contextlib
+import io
 import json
 import os
 import py_compile
@@ -25,11 +27,23 @@ results = []  # (name, passed, detail)
 
 
 def check(name, fn):
+    # Run each check with stdout redirected into a buffer: the code under
+    # test draws TUI frames via print() (tui.select/options_screen) and
+    # caplift_setup prints [lms]/ERROR lines in-process, which would
+    # otherwise leak into the evaluator's scoring output. Only the
+    # [PASS]/[FAIL] result lines may reach the real stdout. Captured
+    # output is kept solely for failure diagnostics.
+    buf = io.StringIO()
     try:
-        detail = fn()
+        with contextlib.redirect_stdout(buf):
+            detail = fn()
         results.append((name, True, detail or ""))
     except Exception as e:  # noqa: BLE001 - evaluator must never crash
-        results.append((name, False, f"{type(e).__name__}: {e}"))
+        detail = f"{type(e).__name__}: {e}"
+        stray = buf.getvalue().strip()
+        if stray:
+            detail += f" [captured stdout tail: {stray[-300:]!r}]"
+        results.append((name, False, detail))
 
 
 # 1. The script compiles.
