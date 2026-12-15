@@ -833,6 +833,157 @@ def t_panel_height_stable():
             "borders; <=100 cols")
 
 
+# 22. Feature: keybindings help overlay (round 012). Classic TUI help:
+#     '?' (or 'h' in arrow mode) toggles a themed keybindings panel drawn in
+#     place of the list body; in NUMBER mode '?'/'h' are intercepted as input
+#     text BEFORE digit validation (toggle help, never set LAST_ERROR).
+#     Harness mirrors t_panel_height_stable / t_invalid_choice_redraw: fake
+#     out/clear/input; every redraw starts with clear(), so clear() delimits
+#     frames. Asserts: help frame renders keybinding text inside panel
+#     borders; toggling ? opens then closes back to the normal frame; number
+#     mode '?' never sets LAST_ERROR; q/empty cancel and digit select stay
+#     byte-compatible; every drawn line <= 100 cols.
+def t_help_overlay():
+    sys.path.insert(0, str(ROOT))
+    import themes as T
+    import tui
+    tui.init_theme("sakura", no_color=True)  # deterministic plain mode
+    orig_out, orig_clear = tui.out, tui.clear
+    frames, cur, all_lines = [], [], []
+
+    def flush():
+        if cur:  # first clear() of a screen has nothing pending
+            frames.append(list(cur))
+            all_lines.extend(cur)
+            cur.clear()
+
+    def fake_out(line=""):
+        cur.append(line)
+
+    def fake_clear():
+        flush()
+
+    def assert_panel_body(frame, needle, label):
+        hits = [ln for ln in frame if needle in ln]
+        assert hits, f"{label}: help text {needle!r} never rendered"
+        assert any("\u2502" in ln for ln in hits), \
+            f"{label}: help text {needle!r} not inside panel body lines"
+        i = frame.index(hits[0])
+        assert any("\u256d" in ln for ln in frame[:i]), \
+            f"{label}: no panel top border above the help text"
+        assert any("\u2570" in ln for ln in frame[i + 1:]), \
+            f"{label}: no panel bottom border below the help text"
+
+    setattr(tui, "out", fake_out)
+    setattr(tui, "clear", fake_clear)
+    try:
+        # --- select(), number mode: '?' opens help (no LAST_ERROR), then
+        #     '?' closes it, then a valid digit still selects.
+        tui.LAST_ERROR = None
+        inputs = iter(["?", "?", "2"])
+        setattr(tui, "input", lambda prompt="": next(inputs))
+        picked = tui.select("t", ["a", "b", "c"], lambda it, s: it, arrows=False)
+        assert picked == "b", f"select returned {picked!r}, expected 'b'"
+        assert tui.LAST_ERROR is None, \
+            f"'?' in number mode set LAST_ERROR: {tui.LAST_ERROR!r}"
+        assert tui.HELP_OPEN is False, "HELP_OPEN still True after closing"
+        flush()
+        assert len(frames) == 3, f"select: expected 3 frames, got {len(frames)}"
+        assert not any("Keybindings" in ln for ln in frames[0]), \
+            "first frame already shows help (should be the normal list)"
+        assert any("Keybindings" in ln for ln in frames[1]), \
+            "second frame (after '?') lacks the help panel"
+        assert_panel_body(frames[1], "type a number", "select-number")
+        assert_panel_body(frames[1], "cancel", "select-number")
+        assert not any("Keybindings" in ln for ln in frames[2]), \
+            "third frame still shows help after closing"
+        assert any("b" in ln and "\u2502" in ln for ln in frames[2]), \
+            "closed frame lacks the normal list body"
+        # --- select(), number mode: 'h' opens, empty line (Enter) closes,
+        #     then q still cancels (byte-compat).
+        frames.clear()
+        inputs = iter(["h", "", "q"])
+        setattr(tui, "input", lambda prompt="": next(inputs))
+        picked = tui.select("t", ["a", "b", "c"], lambda it, s: it, arrows=False)
+        assert picked is None, f"select returned {picked!r}, expected None (q cancel)"
+        flush()
+        assert len(frames) == 3, f"select h/empty/q: expected 3 frames, got {len(frames)}"
+        assert not any("Keybindings" in ln for ln in frames[0]), "frame 1 should be normal"
+        assert any("Keybindings" in ln for ln in frames[1]), "'h' did not open help"
+        assert not any("Keybindings" in ln for ln in frames[2]), \
+            "empty line (Enter) did not close help"
+        assert tui.LAST_ERROR is None, f"LAST_ERROR set: {tui.LAST_ERROR!r}"
+        # --- options_screen(), number mode: '?' toggles help without error;
+        #     'c' then confirms (help closes on return; 'c' is not a close
+        #     key, it keeps its normal meaning while the overlay is up).
+        frames.clear()
+        opts = [{"key": "dry_run", "label": "d", "on": False}]
+        inputs = iter(["?", "c"])
+        setattr(tui, "input", lambda prompt="": next(inputs))
+        res = tui.options_screen(opts, arrows=False)
+        assert res == {"dry_run": False}, f"options_screen returned {res!r}"
+        assert tui.LAST_ERROR is None, \
+            f"options '?' set LAST_ERROR: {tui.LAST_ERROR!r}"
+        flush()
+        assert len(frames) == 2, f"options: expected 2 frames, got {len(frames)}"
+        assert not any("Keybindings" in ln for ln in frames[0]), \
+            "first options frame should be the normal list"
+        assert any("Keybindings" in ln for ln in frames[1]), \
+            "options frame after '?' lacks the help panel"
+        assert_panel_body(frames[1], "toggle", "options-number")
+        assert not any("invalid choice" in ln for ln in all_lines), \
+            "'?' raised an invalid-choice error"
+        # --- select(), arrow mode: '?' opens, 'h' closes; Esc also closes;
+        #     navigation/select keep working afterwards.
+        frames.clear()
+        keys = iter(["?", "h", "?", "esc", "down", "enter"])
+        setattr(tui, "read_key", lambda: next(keys))
+        picked = tui.select("t", ["a", "b", "c"], lambda it, s: it, arrows=True)
+        assert picked == "b", f"arrow select returned {picked!r}, expected 'b'"
+        flush()
+        assert len(frames) == 6, f"arrow: expected 6 frames, got {len(frames)}"
+        assert not any("Keybindings" in ln for ln in frames[0]), "frame 1 should be normal"
+        assert any("Keybindings" in ln for ln in frames[1]), "'?' did not open help"
+        assert_panel_body(frames[1], "Space", "select-arrow")
+        assert not any("Keybindings" in ln for ln in frames[2]), "'h' did not close help"
+        assert any("Keybindings" in ln for ln in frames[3]), "second '?' did not open help"
+        assert not any("Keybindings" in ln for ln in frames[4]), "Esc did not close help"
+        assert not any("Keybindings" in ln for ln in frames[5]), \
+            "help leaked into the post-navigation frame"
+        # --- status-bar discoverability hint present in both modes
+        frames.clear()
+        keys = iter(["q"])
+        setattr(tui, "read_key", lambda: next(keys))
+        tui.select("t", ["a"], lambda it, s: it, arrows=True)
+        inputs = iter(["q"])
+        setattr(tui, "input", lambda prompt="": next(inputs))
+        tui.select("t", ["a"], lambda it, s: it, arrows=False)
+        flush()
+        assert any("? help" in ln for ln in frames[0]), \
+            "arrow-mode status bar lacks the '? help' hint"
+        assert any("? help" in ln for ln in frames[1]), \
+            "number-mode status bar lacks the '? help' hint"
+        # --- width cap: every drawn line (all frames, all modes) <= 100 cols
+        for ln in all_lines:
+            if T.visible_width(ln) > 100:
+                raise AssertionError(f"frame line > 100 cols: {ln[:60]!r}")
+    finally:
+        setattr(tui, "out", orig_out)
+        setattr(tui, "clear", orig_clear)
+        tui.HELP_OPEN = False
+        try:
+            delattr(tui, "input")  # remove the module-level shadow
+        except AttributeError:
+            pass
+        try:
+            delattr(tui, "read_key")  # restore the real read_key
+        except AttributeError:
+            pass
+    return ("select/options: ?/h toggle help panel in-frame (? no LAST_ERROR "
+            "in number mode); ?/h/Esc/Enter close; arrow select + q cancel "
+            "byte-compatible; '? help' hint in status bars; <=100 cols")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -862,6 +1013,7 @@ def main():
     check("alt-screen-pattern", t_alt_screen_pattern)
     check("wordmark-width-safe", t_wordmark_width_safe)
     check("panel-height-stable", t_panel_height_stable)
+    check("help-overlay", t_help_overlay)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

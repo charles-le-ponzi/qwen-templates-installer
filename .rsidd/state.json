@@ -292,6 +292,36 @@
       ],
       "commit": null,
       "started_at": "2026-12-14T22:13:08"
+    },
+    {
+      "id": 12,
+      "job": "feature/content: incorporate TUI help-overlay pattern - ? or h toggles a themed keybindings panel over the current screen (arrow + number modes), Esc/?/h closes; evaluator check help-overlay",
+      "scope": [
+        "tui.py",
+        ".rsidd/evaluate.py"
+      ],
+      "intent": {
+        "planned_files": [
+          "tui.py",
+          ".rsidd/evaluate.py"
+        ]
+      },
+      "snapshot": null,
+      "verdict": "KEEP",
+      "scores": {
+        "total": 100.0
+      },
+      "verified": [
+        "evaluator 22/22 SCORE 100 incl. new help-overlay check; deterministic across 3 runs",
+        "?/h toggle in-frame in arrow+number modes; number-mode ? never sets LAST_ERROR; q/Esc/Enter close; status bars show '? help' hint; all lines <=100 cols",
+        "existing invalid-choice-redraw + panel-height-stable checks pass unchanged (byte-compatible select/cancel)"
+      ],
+      "not_verified": [
+        "live interactive TTY keystrokes (headless faked read_key/input harness only)",
+        "live-terminal visual QA of the help panel"
+      ],
+      "commit": null,
+      "started_at": "2026-12-14T22:22:03"
     }
   ],
   "open_problems": [],

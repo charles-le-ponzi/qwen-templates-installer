@@ -16,10 +16,13 @@ Or via the installer:  python caplift_setup.py --tui
 
 Themed rendering (themes.py): pixel wordmark header, rounded panels with
 embedded titles, '▸' cursor + bold accent selection or numbered lists, status
-bar. Invalid number-mode input sets LAST_ERROR, rendered as a themed inline
-error line inside the panel on the next redraw (cleared by valid input). The
-panel body always reserves one error slot (blank when clean), so the frame
-height is constant and nothing below the panel ever shifts.
+bar. '?' (or 'h' in arrow mode) toggles a keybindings help overlay panel
+drawn in place of the list body (in number mode '?'/'h' are intercepted as
+input text, never an invalid-choice error). Invalid number-mode input sets
+LAST_ERROR, rendered as a themed inline error line inside the panel on the
+next redraw (cleared by valid input). The panel body always reserves one
+error slot (blank when clean), so the frame height is constant and nothing
+below the panel ever shifts.
 Themes: the full catalog lives in themes.py (see --list-themes for names
 and one-line vibes); the default theme is themes.DEFAULT_THEME.
 --theme NAME / TUI_THEME env / --list-themes / --no-color.
@@ -59,12 +62,14 @@ THEME_NAME = T.DEFAULT_THEME
 THEME = T.THEMES[T.DEFAULT_THEME]
 RENDERER = T.Renderer(THEME, "plain")  # safe default; init_theme() rebuilds
 LAST_ERROR = None  # invalid-input text; rendered inline in-frame on next redraw
+HELP_OPEN = False  # True while the keybindings help overlay is shown
 
 
 def init_theme(name=None, no_color=False):
     """Resolve the active theme + renderer. Never raises."""
-    global THEME_NAME, THEME, RENDERER, NO_COLOR
+    global THEME_NAME, THEME, RENDERER, NO_COLOR, HELP_OPEN
     NO_COLOR = no_color
+    HELP_OPEN = False  # never carry an open overlay across a theme re-init
     if not name:
         name = os.environ.get("TUI_THEME") or load_saved_theme() or T.DEFAULT_THEME
     THEME_NAME, THEME = T.get_theme(name)
@@ -265,6 +270,51 @@ def error_lines():
     return [T.clip(msg, WIDTH)]
 
 
+# --- keybindings help overlay (round 012) -----------------------------------
+# Classic TUI help: '?' (or 'h' in arrow mode) toggles a themed keybindings
+# panel drawn in place of the list body, same full-frame clear()+out()
+# redraw architecture. Only keys the code actually supports are listed.
+
+HELP_LINES = {
+    "select_arrow": [
+        "up/down or j/k - move",
+        "Enter or Space - select",
+        "q or Esc - cancel",
+        "? or h - toggle this help",
+    ],
+    "select_number": [
+        "type a number, then Enter - select",
+        "q or empty line - cancel",
+        "? or h - toggle this help",
+        "Enter - close this help",
+    ],
+    "options_arrow": [
+        "up/down or j/k - move",
+        "Space or Enter - toggle / confirm",
+        "q or Esc - cancel",
+        "? or h - toggle this help",
+    ],
+    "options_number": [
+        "N or tN - toggle option N",
+        "c - confirm",
+        "q or empty line - cancel",
+        "? or h - toggle this help",
+        "Enter - close this help",
+    ],
+}
+
+
+def help_body(mode):
+    """Help-overlay panel body lines for the given mode (plain-safe,
+    rendered through T.panel so borders/roles match every other panel)."""
+    lines = [RENDERER.role("title", "Keybindings")]
+    lines += [RENDERER.role("text", "  " + ln) for ln in HELP_LINES[mode]]
+    lines.append(RENDERER.role("muted",
+                               "  press ? or h to close" if mode.endswith("arrow")
+                               else "  press ? or h (or Enter) to close"))
+    return lines
+
+
 # --- generic list selector --------------------------------------------------
 
 def select(title, items, render, arrows):
@@ -274,9 +324,13 @@ def select(title, items, render, arrows):
     Number mode: type the number, q cancels. Invalid input sets LAST_ERROR,
     which is rendered as an inline error line inside the panel on the next
     redraw (never printed below the frame). The panel body always reserves
-    one error slot (blank when clean), so the frame height is constant."""
-    global LAST_ERROR
+    one error slot (blank when clean), so the frame height is constant.
+    '?' (or 'h' in arrow mode) toggles a themed keybindings help panel drawn
+    in place of the list body; in number mode '?'/'h' are intercepted as
+    input text before digit validation."""
+    global LAST_ERROR, HELP_OPEN
     LAST_ERROR = None
+    HELP_OPEN = False
     if not items:
         clear()
         for ln in header_lines():
@@ -286,20 +340,30 @@ def select(title, items, render, arrows):
             out(ln)
         out(status("no items", "q to cancel"))
         return None
+    help_mode = "select_arrow" if arrows else "select_number"
     idx = 0
     while True:
         clear()
         for ln in header_lines():
             out(ln)
         out()
-        body = T.render_list(items, idx, THEME, render,
-                             arrows, WIDTH - 4, RENDERER)
-        body = body + error_lines()
+        if HELP_OPEN:
+            body = help_body(help_mode)
+        else:
+            body = T.render_list(items, idx, THEME, render,
+                                 arrows, WIDTH - 4, RENDERER)
+            body = body + error_lines()
         for ln in T.panel(title, body, THEME, WIDTH, RENDERER):
             out(ln)
         if arrows:
-            out(status("up/down move", "Enter select - q cancel"))
+            out(status("up/down move", "Enter select - q cancel - ? help"))
             key = read_key()
+            if HELP_OPEN:
+                # While the overlay is up: ?/h/Esc/Enter close it; every
+                # other key (incl. q) keeps its normal meaning.
+                if key in ("?", "h", "esc", "enter"):
+                    HELP_OPEN = False
+                continue
             if key == "up" or key == "k":
                 idx = (idx - 1) % len(items)
             elif key == "down" or key == "j":
@@ -308,13 +372,24 @@ def select(title, items, render, arrows):
                 return items[idx]
             elif key in ("q", "esc"):
                 return None
+            elif key in ("?", "h"):
+                HELP_OPEN = True
         else:
-            out(status("number mode", "type a number - q cancel"))
+            out(status("number mode", "type a number - q cancel - ? help"))
             try:
                 choice = input("number to select, q to cancel: ").strip()
             except (EOFError, KeyboardInterrupt):
                 return None
-            if choice.lower() == "q" or choice == "":
+            low = choice.lower()
+            if HELP_OPEN and (low in ("?", "h") or choice == ""):
+                # Overlay up: ?/h or an empty line (Enter) closes it.
+                HELP_OPEN = False
+                continue
+            if low in ("?", "h"):
+                # Toggle help; never an invalid-choice error.
+                HELP_OPEN = True
+                continue
+            if low == "q" or choice == "":
                 return None
             if choice.isdigit() and 1 <= int(choice) <= len(items):
                 LAST_ERROR = None
@@ -333,10 +408,14 @@ def options_screen(opt_items, arrows):
     Invalid input sets LAST_ERROR, rendered inline inside the panel on the
     next redraw (never printed below the frame). The panel body always
     reserves one error slot (blank when clean), so the frame height is
-    constant."""
-    global LAST_ERROR
+    constant. '?' (or 'h' in arrow mode) toggles a themed keybindings help
+    panel drawn in place of the option list; in number mode '?'/'h' are
+    intercepted as input text before validation."""
+    global LAST_ERROR, HELP_OPEN
     LAST_ERROR = None
+    HELP_OPEN = False
     confirm_label = ">> CONFIRM && RUN << "
+    help_mode = "options_arrow" if arrows else "options_number"
     idx = 0  # index into opt_items; len(opt_items) == CONFIRM row
     while True:
         rows = [f"[{'x' if o['on'] else ' '}] {o['label']}" for o in opt_items]
@@ -345,15 +424,24 @@ def options_screen(opt_items, arrows):
         for ln in header_lines():
             out(ln)
         out()
-        body = T.render_list(rows, idx, THEME,
-                             lambda r, sel: r, arrows,
-                             WIDTH - 4, RENDERER)
-        body = body + error_lines()
+        if HELP_OPEN:
+            body = help_body(help_mode)
+        else:
+            body = T.render_list(rows, idx, THEME,
+                                 lambda r, sel: r, arrows,
+                                 WIDTH - 4, RENDERER)
+            body = body + error_lines()
         for ln in T.panel("Step 3/3 - Options", body, THEME, WIDTH, RENDERER):
             out(ln)
         if arrows:
-            out(status("Space/Enter toggles", "q cancels"))
+            out(status("Space/Enter toggles", "q cancels - ? help"))
             key = read_key()
+            if HELP_OPEN:
+                # While the overlay is up: ?/h/Esc/Enter close it; every
+                # other key (incl. q) keeps its normal meaning.
+                if key in ("?", "h", "esc", "enter"):
+                    HELP_OPEN = False
+                continue
             if key == "up" or key == "k":
                 idx = (idx - 1) % (len(opt_items) + 1)
             elif key == "down" or key == "j":
@@ -364,12 +452,22 @@ def options_screen(opt_items, arrows):
                 opt_items[idx]["on"] = not opt_items[idx]["on"]
             elif key in ("q", "esc"):
                 return None
+            elif key in ("?", "h"):
+                HELP_OPEN = True
         else:
-            out(status("number mode", "N/tN toggle - c confirm - q cancel"))
+            out(status("number mode", "N/tN toggle - c confirm - q cancel - ? help"))
             try:
                 choice = input("number/tN to toggle, c to confirm, q to cancel: ").strip().lower()
             except (EOFError, KeyboardInterrupt):
                 return None
+            if HELP_OPEN and (choice in ("?", "h") or choice == ""):
+                # Overlay up: ?/h or an empty line (Enter) closes it.
+                HELP_OPEN = False
+                continue
+            if choice in ("?", "h"):
+                # Toggle help; never an invalid-choice error.
+                HELP_OPEN = True
+                continue
             if choice == "q" or choice == "":
                 return None
             if choice == "c":
