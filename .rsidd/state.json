@@ -265,11 +265,36 @@
       ],
       "commit": null,
       "started_at": "2026-12-14T21:54:37"
+    },
+    {
+      "id": 11,
+      "job": "polish/docs: sync hardcoded theme lists in tui.py user-facing text (module docstring, help epilog) with the real catalog - derive from THEMES where possible",
+      "scope": [
+        "tui.py"
+      ],
+      "intent": {
+        "planned_files": [
+          "tui.py"
+        ]
+      },
+      "snapshot": null,
+      "verdict": "KEEP",
+      "scores": {
+        "total": 100.0
+      },
+      "verified": [
+        "evaluator 21/21 SCORE 100 after change",
+        "tui.py --help epilog now derives all 11 themes dynamically from themes.THEMES, default marked via DEFAULT_THEME; --theme help no longer hardcodes 'sakura'",
+        "grep: zero hardcoded theme names remain in tui.py"
+      ],
+      "not_verified": [
+        "interactive TUI behavior beyond evaluator coverage"
+      ],
+      "commit": null,
+      "started_at": "2026-12-14T22:13:08"
     }
   ],
-  "open_problems": [
-    "tui.py module docstring lists only 8 themes (sakura..qwen4) - stale, actual count is 11"
-  ],
+  "open_problems": [],
   "queue": [],
   "created_at": "2026-12-13T04:13:16",
   "migrated_from": "v1"

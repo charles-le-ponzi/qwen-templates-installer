@@ -20,8 +20,9 @@ bar. Invalid number-mode input sets LAST_ERROR, rendered as a themed inline
 error line inside the panel on the next redraw (cleared by valid input). The
 panel body always reserves one error slot (blank when clean), so the frame
 height is constant and nothing below the panel ever shifts.
-Themes: sakura (default), bubblegum, catppuccin, tokyo, omarchy, pika,
-gruvbox, qwen4.  --theme NAME / TUI_THEME env / --list-themes / --no-color.
+Themes: the full catalog lives in themes.py (see --list-themes for names
+and one-line vibes); the default theme is themes.DEFAULT_THEME.
+--theme NAME / TUI_THEME env / --list-themes / --no-color.
 Theme choice persists: last successful --theme is saved to
 %LOCALAPPDATA%/qwen-templates-installer/theme.txt (or ~/.config/...) and
 restored on the next run unless --theme/TUI_THEME overrides it.
@@ -523,12 +524,22 @@ def _run(arrows):
 
 
 def main(argv=None):
+    # Theme list derived dynamically from themes.THEMES (round 011) so help
+    # text can never go stale when the catalog grows; the default comes from
+    # themes.DEFAULT_THEME, never hardcoded.
+    theme_list = ", ".join(
+        f"{name} (default)" if name == T.DEFAULT_THEME else name
+        for name in T.THEMES)
     ap = argparse.ArgumentParser(
-        description="Interactive TUI for the ponzles CapLift chat-template installer")
+        description="Interactive TUI for the ponzles CapLift chat-template installer",
+        epilog=f"Themes: {theme_list}.\n"
+               "Set with --theme NAME or the TUI_THEME env var; "
+               "--list-themes shows one-line vibes.")
     ap.add_argument("--no-arrows", action="store_true",
                     help="force number-input mode (no arrow keys / msvcrt)")
     ap.add_argument("--theme", metavar="NAME", default=None,
-                    help="theme name (default: sakura; see --list-themes). "
+                    help=f"theme name (default: {T.DEFAULT_THEME}; "
+                         "see --list-themes). "
                          "TUI_THEME env var is used when --theme is not given")
     ap.add_argument("--list-themes", action="store_true",
                     help="list available themes with a one-line vibe and exit")
