@@ -61,6 +61,20 @@ printed an attach WARNING, open the wrapper's settings, set **Prompt Template �
 Manual Jinja**, and paste the raw jinja file it downloaded (open it in a plain
 editor and copy — do not copy from a web viewer, it HTML-escapes think tags).
 
+## Themes
+
+The TUI ships a themed catalog. Run `python tui.py --list-themes` for the
+live list (names + one-line vibes) — that command is the source of truth,
+so nothing here goes stale.
+
+- **Choose:** `--theme NAME` flag or the `TUI_THEME` env var (default
+  theme: `sakura`).
+- **It sticks:** the choice persists across runs — saved to
+  `%LOCALAPPDATA%/qwen-templates-installer/theme.txt` on Windows
+  (`~/.config/...` elsewhere) — and is restored on the next run unless
+  `--theme`/`TUI_THEME` overrides it.
+- **Plain mode:** `--no-color` forces no ANSI colors (layout kept).
+
 ## Safety
 
 - **Never overwrites** existing hub packs or existing wrappers. Existing pack

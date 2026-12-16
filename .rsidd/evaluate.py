@@ -1319,6 +1319,19 @@ def t_evidence_fresh():
             "(previews/evidence/)")
 
 
+# 29. Docs: README documents the theme system (round 019). The TUI ships a
+#     persisted, user-facing theme catalog (--theme / TUI_THEME /
+#     --list-themes / --no-color) that the front-door doc never mentioned;
+#     this locks those tokens in so the gap can never silently re-open.
+def t_readme_themes():
+    txt = (ROOT / "README.md").read_text(encoding="utf-8").lower()
+    for token in ("--list-themes", "--theme", "tui_theme", "--no-color"):
+        if token not in txt:
+            raise AssertionError(
+                f"README does not mention theme system token {token!r}")
+    return "README documents the theme system (--list-themes/--theme/TUI_THEME/--no-color)"
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -1355,6 +1368,7 @@ def main():
     check("scroll-viewport", t_scroll_viewport)
     check("vibes-complete", t_vibes_complete)
     check("evidence-fresh", t_evidence_fresh)
+    check("readme-themes", t_readme_themes)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
