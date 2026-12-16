@@ -1268,6 +1268,57 @@ def t_scroll_viewport():
             "T.render_list; <=100 cols")
 
 
+# 27. Feature: VIBES catalog is complete (round 017). Every theme in
+#     themes.THEMES must carry a non-empty one-line vibe string in
+#     themes.VIBES; a missing entry is a silent gap in the catalog copy.
+#     VIBES is read fresh inside the function (NOT cached at module
+#     import) so a probe that deletes an entry is caught.
+def t_vibes_complete():
+    sys.path.insert(0, str(ROOT))
+    import themes as T
+    missing = [n for n in T.THEMES
+               if not (isinstance(T.VIBES.get(n), str) and T.VIBES[n].strip())]
+    assert not missing, (
+        f"VIBES missing {len(missing)} theme(s): {missing} "
+        f"({len(T.VIBES)}/{len(T.THEMES)} covered)")
+    return f"VIBES: {len(T.VIBES)}/{len(T.THEMES)} themes covered"
+
+
+# 28. Feature: evidence PNGs are fresh (round 018). previews/evidence/ must
+#     hold EXACTLY one PNG per theme (no stale carry-forward extras) and each
+#     on-disk PNG must be byte-identical to a fresh evidence.render_png()
+#     render — the human-shippable HF/README artifacts are generated and
+#     guarded, not rotted. Stale = regenerate with: python evidence.py.
+#     evidence.py imports Pillow: the evaluator's one allowed non-stdlib
+#     import, per the round-018 design contract.
+def t_evidence_fresh():
+    sys.path.insert(0, str(ROOT))
+    import evidence as E
+    ev_dir = ROOT / "previews" / "evidence"
+    expected = {f"{n}.png" for n in THEMES_ORDER}
+    on_disk = ({p.name for p in ev_dir.glob("*.png")}
+               if ev_dir.exists() else set())
+    missing = sorted(expected - on_disk)
+    extras = sorted(on_disk - expected)
+    assert not missing, (
+        f"missing evidence PNGs: {missing} — regenerate with: "
+        "python evidence.py")
+    assert not extras, (
+        f"stale extra evidence PNGs: {extras} — regenerate with: "
+        "python evidence.py")
+    stale = []
+    for name in THEMES_ORDER:
+        with open(ev_dir / f"{name}.png", "rb") as fh:
+            if fh.read() != E.render_png(name, _T.THEMES[name]):
+                stale.append(name)
+    assert not stale, (
+        "stale evidence PNGs — regenerate with: python evidence.py: "
+        + ", ".join(stale))
+    return (f"{len(THEMES_ORDER)} evidence PNGs byte-identical to fresh "
+            "render_png() renders, exactly one per theme "
+            "(previews/evidence/)")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -1302,6 +1353,8 @@ def main():
     check("previews-fresh", t_previews_fresh)
     check("theme-schema", t_theme_schema)
     check("scroll-viewport", t_scroll_viewport)
+    check("vibes-complete", t_vibes_complete)
+    check("evidence-fresh", t_evidence_fresh)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

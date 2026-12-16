@@ -199,6 +199,23 @@ THEMES = {
             "    \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518",
         ],
     },
+    "rose-pine": {
+        "bg": "#191724", "panel": "#1f1d2e", "border": "#6e6a86",
+        "title": "#9ccfd8", "accent": "#c4a7e7",
+        "selected_bg": "#c4a7e7", "selected_fg": "#191724",
+        "text": "#e0def4", "muted": "#908caa",
+        "success": "#9ccfd8", "error": "#eb6f92", "warning": "#f6c177",
+        "gradient": ["#c4a7e7", "#ebbcba", "#9ccfd8"],
+        "gradient_axis": "h", "deco": "\u273f \u2740",
+        "mascot": [
+            "    \\ | /    ",
+            "   --(*)--   ",
+            "    / | \\    ",
+            "      |      ",
+            "      |      ",
+            "     \\|/     ",
+        ],
+    },
 }
 
 VIBES = {
@@ -212,6 +229,8 @@ VIBES = {
     "qwen4": "Qwen violet on deep indigo-black; brand-true electric ramp, pinwheel mascot",
     "nord": "arctic frost on polar-night blue; calm, clean, Scandinavian",
     "dracula": "classic vampire purple/pink/cyan on night purple; iconic, gothic-cool",
+    "monokai": "iconic editor palette: neon green/pink/yellow on warm charcoal; code-native",
+    "rose-pine": "muted iris/rose/foam on deep plum; calm, warm, quiet-luxury",
 }
 
 REQUIRED_ROLES = (
