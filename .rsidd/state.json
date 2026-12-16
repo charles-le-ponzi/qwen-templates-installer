@@ -493,6 +493,33 @@
       ],
       "commit": "deac5fd",
       "started_at": "2026-12-16T04:27:39"
+    },
+    {
+      "id": 19,
+      "job": "Document the theme system in README.md (currently zero theme mentions: --theme/TUI_THEME/--list-themes/persistence/--no-color) + evaluator check readme-themes",
+      "scope": [
+        "README.md",
+        ".rsidd/evaluate.py"
+      ],
+      "intent": {
+        "planned_files": [
+          "README.md",
+          ".rsidd/evaluate.py"
+        ]
+      },
+      "snapshot": null,
+      "verdict": "KEEP",
+      "scores": {
+        "total": 29.0
+      },
+      "verified": [
+        "evaluator 29/29 at gate; readme-themes negative probe: stripped --list-themes mention -> AssertionError naming the token, restored -> green; README hunk purely additive (section between Usage and Safety, no reflow); theme facts grounded in source (12 themes, DEFAULT_THEME sakura, persistence path per tui._config_path)"
+      ],
+      "not_verified": [
+        "live-TTY interactive theme switching (headless harness only)"
+      ],
+      "commit": "aa95082",
+      "started_at": "2026-12-16T04:29:46"
     }
   ],
   "open_problems": [],

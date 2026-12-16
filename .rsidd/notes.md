@@ -14,12 +14,7 @@ Budget: 1000000 rounds / 1000000h | target score 100
 - R011 polish/docs: sync hardcoded theme lists in t — KEEP, score 100
 - R012 feature/content: incorporate TUI help-overla — KEEP, score 100
 - R013 feature/content: themed deco divider under t — KEEP, score 100
-
-## Round 014 — harden/evaluator: theme schema check - validate all 12 color roles are #rrggbb hex for every theme + selected_fg/selected_bg contrast floor 3:1 (WCAG large-text equivalent)
-- verdict: KEEP | score: 100
-- scope: .rsidd/evaluate.py
-- verified: evaluator 24/24 SCORE 100 incl. new theme-schema check; deterministic (byte-identical double run); additive-only diff +38 lines, 23 existing checks untouched; guard ratio 1.006 KEEP; parent negative-path probe: bad hex '#xyz' caught, 1.15:1 selected pair caught
-- NOT verified: child did not run negative-path probe itself (parent did, in-memory, no disk mutation); live-terminal rendering
+- R014 harden/evaluator: theme schema check - valid — KEEP, score 100
 
 ## Round 015 — feature/content: scrolling viewport pattern for long lists - select() windows the item list around the cursor with up/down overflow indicators when items exceed the panel body cap; short lists render byte-identical; evaluator check scroll-viewport
 - verdict: KEEP | score: 100
@@ -45,3 +40,12 @@ Budget: 1000000 rounds / 1000000h | target score 100
 - verified: evaluator 28/28 at gate; determinism: evidence.py twice -> sha256 identical all 12 PNGs; negative probes: 1 flipped byte in sakura.png -> FAIL naming sakura; rm nord.png -> FAIL missing; extra PNG -> FAIL extras; vision check rose-pine/qwen4/nord: no tofu, dividers/panels continuous; 5 stale pre-divider variants removed
 - NOT verified: live-terminal screenshot (PNGs are Pillow re-renders of frame text, not terminal captures); pixel-level vision QA of the 9 PNGs not opened (programmatic smoke only)
 
+## Round 019 — Document the theme system in README.md (currently zero theme mentions: --theme/TUI_THEME/--list-themes/persistence/--no-color) + evaluator check readme-themes
+- verdict: KEEP | score: 29
+- scope: README.md, .rsidd/evaluate.py
+- verified: evaluator 29/29 at gate; readme-themes negative probe: stripped --list-themes mention -> AssertionError naming the token, restored -> green; README hunk purely additive (section between Usage and Safety, no reflow); theme facts grounded in source (12 themes, DEFAULT_THEME sakura, persistence path per tui._config_path)
+- NOT verified: live-TTY interactive theme switching (headless harness only)
+
+
+## Controller's call — 2026-12-16 drain (rounds 017+018, disclosed)
+PROCESS INCIDENT (parent): rounds 017 and 018 were dispatched CONCURRENTLY (one delegate_task call, two children) — a violation of the serial-rounds rule; round 018 also had no pre-work intent record or guard snapshot. Both children detected the race, reported it, and each round's work was independently probed (vibes-complete negative probe; evidence determinism + stale/missing/extra negative probes). The merged tree gated at 28/28 and landed as ONE combined commit (deac5fd); verdicts for 017 and 018 both point at it. Round 018 intent recorded post-hoc (before gate/commit). No work discarded, no fabrication. LESSON: ONE child per delegate_task call for this project; serial rounds only.
