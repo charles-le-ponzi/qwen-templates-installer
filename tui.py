@@ -34,6 +34,10 @@ a themed live-preview browser for the whole catalog -- arrow keys apply
 each theme as you move, Enter confirms (saved via save_theme(), same
 semantics as --theme), q/Esc reverts. Number mode: type 't' to open the
 picker, then a theme number to apply.
+Inline list filter (round 021): on select() lists with >= 12 items, '/'
+(arrow mode) starts an inline filter -- every key types into the filter,
+the 10-row viewport live-narrows to matching entries, Esc clears the
+filter, Enter selects the highlighted match. Number mode is unaffected.
 
 Full-screen TUI pattern: on start the alternate screen buffer is entered
 (ESC[?1049h + cursor hide) and frames repaint with ANSI clear+home
@@ -76,6 +80,12 @@ HELP_OPEN = False  # True while the keybindings help overlay is shown
 # comfortably below the header+panel+status frame budget; a model list of 30
 # shows 10 rows per frame.
 MAX_LIST_ROWS = 10
+# Inline list filter (round 021): lists of at least this many items accept
+# '/' in arrow mode as a filter toggle -- every following key types into the
+# filter buffer, the viewport live-narrows to the matching entries, Esc
+# clears the filter, Enter selects the highlighted match. Shorter lists keep
+# the exact legacy behavior ('/' is never intercepted on them).
+FILTER_MIN_ITEMS = 12
 
 
 def init_theme(name=None, no_color=False):
@@ -297,6 +307,7 @@ HELP_LINES = {
         "Enter or Space - select",
         "q or Esc - cancel",
         "t - theme picker",
+        "/ - filter (lists of 12+)",
         "? or h - toggle this help",
     ],
     "select_number": [
@@ -372,7 +383,15 @@ def select(title, items, render, arrows):
     picker (round 020): live-apply + save_theme() a new theme, then the list
     repaints in it; q/Esc inside the picker reverts to the pre-picker theme.
     In number mode 't' is intercepted before digit validation (never an
-    invalid-choice error)."""
+    invalid-choice error).
+
+    Inline filter (round 021, arrow mode only): lists of at least
+    FILTER_MIN_ITEMS (12) items accept '/' as a filter toggle. While
+    filtering, every key types into the filter buffer (fzf model), the
+    viewport live-narrows to the matching entries, Esc clears the filter,
+    Enter selects the highlighted match, up/down move within the matches.
+    Number mode is unaffected (absolute numbering already gives direct
+    access); short lists never intercept '/'."""
     global LAST_ERROR, HELP_OPEN
     LAST_ERROR = None
     HELP_OPEN = False
@@ -387,6 +406,13 @@ def select(title, items, render, arrows):
         return None
     help_mode = "select_arrow" if arrows else "select_number"
     idx = 0
+    # Inline filter state (round 021, arrow mode only, lists >= FILTER_MIN_ITEMS):
+    # '/' toggles filter mode; every following key types into filter_text; the
+    # viewport live-narrows to the matching entries; Esc clears the filter;
+    # Enter selects the highlighted match. filter_active False => view is
+    # items and every frame is byte-identical to the pre-filter behavior.
+    filter_active = False
+    filter_text = ""
     while True:
         clear()
         for ln in header_lines():
@@ -395,17 +421,29 @@ def select(title, items, render, arrows):
         if HELP_OPEN:
             body = help_body(help_mode)
         else:
-            if len(items) <= MAX_LIST_ROWS:
+            # The list the viewport renders over: full items, or the filtered
+            # subset while a filter is active.
+            if filter_active:
+                ft = filter_text.lower()
+                view = [it for it in items if ft in render(it, False).lower()]
+            else:
+                view = items
+            if len(view) <= MAX_LIST_ROWS:
                 # Short list: render EXACTLY as before -- full list, no
-                # viewport indicators (byte-identical legacy path).
-                body = T.render_list(items, idx, THEME, render,
+                # viewport indicators (byte-identical legacy path). A
+                # filtered view <= MAX_LIST_ROWS renders the same way (no
+                # indicators) -- the filter is the only difference.
+                body = T.render_list(view, idx, THEME, render,
                                      arrows, WIDTH - 4, RENDERER)
+                if filter_active and not view:
+                    body = [RENDERER.role("muted",
+                                          "  no matches for %r" % filter_text)]
             else:
                 # Scrolling viewport: a window of MAX_LIST_ROWS rows around
                 # the cursor, clamped at the list edges (cursor always inside).
                 start = min(max(0, idx - MAX_LIST_ROWS // 2),
-                            len(items) - MAX_LIST_ROWS)
-                window = items[start:start + MAX_LIST_ROWS]
+                            len(view) - MAX_LIST_ROWS)
+                window = view[start:start + MAX_LIST_ROWS]
                 if arrows:
                     # Arrow mode: reuse T.render_list on the slice with a
                     # cursor position relative to the window -- identical
@@ -424,17 +462,24 @@ def select(title, items, render, arrows):
                 above = RENDERER.role("muted", "  \u25b2 %d above" % start)
                 below = RENDERER.role(
                     "muted", "  \u25bc %d below"
-                    % (len(items) - start - MAX_LIST_ROWS))
+                    % (len(view) - start - MAX_LIST_ROWS))
                 # Both indicator lines are ALWAYS rendered while the list
                 # overflows (counts may be 0 at the edges), so the body
                 # height is constant for a given list size at every scroll
                 # position -- the panel geometry never shifts while scrolling.
                 body = [above] + rows + [below]
+            if filter_active:
+                # Filter prompt line inside the panel (accent role), above
+                # the narrowed viewport.
+                body = [RENDERER.role("accent", "  / " + filter_text)] + body
             body = body + error_lines()
         for ln in T.panel(title, body, THEME, WIDTH, RENDERER):
             out(ln)
         if arrows:
-            out(status("up/down move", "Enter select - t theme - q cancel - ? help"))
+            if filter_active:
+                out(status("filtering", "Esc clear - Enter select - type to narrow"))
+            else:
+                out(status("up/down move", "Enter select - t theme - q cancel - ? help"))
             key = read_key()
             if HELP_OPEN:
                 # While the overlay is up: ?/h/Esc/Enter close it; every
@@ -442,7 +487,39 @@ def select(title, items, render, arrows):
                 if key in ("?", "h", "esc", "enter"):
                     HELP_OPEN = False
                 continue
-            if key == "up" or key == "k":
+            if filter_active:
+                # Filter mode: Esc clears the filter (a second Esc cancels
+                # via the normal path below); Enter selects the highlighted
+                # match; up/down move within the matches; EVERY other key
+                # types into the filter buffer (fzf model -- q/t/?/h lose
+                # their normal meanings while filtering). Backspace (\x08
+                # from msvcrt) deletes the last character.
+                if key == "esc":
+                    filter_active = False
+                    filter_text = ""
+                    idx = 0
+                elif key == "up" or key == "k":
+                    if view:
+                        idx = (idx - 1) % len(view)
+                elif key == "down" or key == "j":
+                    if view:
+                        idx = (idx + 1) % len(view)
+                elif key in ("enter", "space"):
+                    if view:
+                        return view[idx]
+                elif key != "other":
+                    if key == "\x08":
+                        filter_text = filter_text[:-1]
+                    else:
+                        filter_text += key
+                    idx = 0
+                continue
+            if key == "/" and len(items) >= FILTER_MIN_ITEMS:
+                # Start an inline filter on this long list (round 021).
+                filter_active = True
+                filter_text = ""
+                idx = 0
+            elif key == "up" or key == "k":
                 idx = (idx - 1) % len(items)
             elif key == "down" or key == "j":
                 idx = (idx + 1) % len(items)

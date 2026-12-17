@@ -7,6 +7,6 @@ project = "qwen-templates-installer"
 name = "theme_evaluator"
 command = "python .rsidd/evaluate.py"
 weight = 100
-pass_criteria = "exit 0 (30/30 or better; run with HF_TOKEN unset)"
+pass_criteria = "exit 0 (31/31 or better; run with HF_TOKEN unset)"
 
 [loopholes]

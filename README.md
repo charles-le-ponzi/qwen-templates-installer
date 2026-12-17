@@ -37,6 +37,11 @@ it drops you into the same menus). The TUI walks you through:
 Arrow-key navigation (Windows `msvcrt`); `--no-arrows` forces number-input mode
 (also automatic when stdin is not a TTY).
 
+On model lists with 12+ items, press `/` (arrow mode) to start an inline
+filter: every key types into the filter, the list live-narrows to matching
+entries, `Esc` clears the filter, `Enter` selects the highlighted match.
+Number mode is unaffected (typed numbers already reach any row directly).
+
 ### CLI
 
 ```

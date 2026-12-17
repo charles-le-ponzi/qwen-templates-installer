@@ -1475,6 +1475,138 @@ def t_theme_picker():
             "BOTH modes ('t' never an invalid choice); <=100 cols")
 
 
+# 31. Feature: inline list filter for long lists (round 021). On select()
+#     arrow mode with >= tui.FILTER_MIN_ITEMS items, '/' starts an inline
+#     filter: every key types into the filter buffer (fzf model -- q does
+#     NOT cancel while filtering), the viewport live-narrows to matching
+#     entries, Esc clears the filter, Enter selects the highlighted match,
+#     up/down move within the matches. Short lists never intercept '/'.
+#     Harness mirrors t_help_overlay / t_scroll_viewport: fake out/clear/
+#     read_key; clear() delimits frames.
+def t_list_filter():
+    sys.path.insert(0, str(ROOT))
+    import themes as T
+    import tui
+    tui.init_theme("sakura", no_color=True)  # deterministic plain mode
+    items = ["item-%02d" % i for i in range(30)]
+    render = lambda it, sel: it
+    orig_out, orig_clear = tui.out, tui.clear
+    frames, cur, all_lines = [], [], []
+
+    def flush():
+        if cur:  # first clear() of a screen has nothing pending
+            frames.append(list(cur))
+            all_lines.extend(cur)
+            cur.clear()
+
+    def fake_out(line=""):
+        cur.append(line)
+
+    def fake_clear():
+        flush()
+
+    def body_item_rows(frame):
+        return [ln for ln in frame if "\u2502" in ln and "item-" in ln
+                and "/ item-" not in ln]
+
+    setattr(tui, "out", fake_out)
+    setattr(tui, "clear", fake_clear)
+    try:
+        # --- A: '/' starts the filter; typing narrows live; Enter selects
+        #     the highlighted match (first of "item-1" == item-10).
+        tui.LAST_ERROR = None
+        keys = iter(["/", "i", "t", "e", "m", "-", "1", "enter"])
+        setattr(tui, "read_key", lambda: next(keys))
+        picked = tui.select("t", items, render, arrows=True)
+        assert picked == "item-10", f"filter select returned {picked!r}"
+        flush()
+        assert len(frames) == 8, f"A: expected 8 frames, got {len(frames)}"
+        assert not any("/ item-" in ln for ln in frames[0]), \
+            "initial frame shows the filter prompt"
+        assert any(ln.strip().startswith("/") or "/ " in ln
+                   for ln in frames[1]), "frame after '/' lacks the filter prompt"
+        assert any("filtering" in ln for ln in frames[1]), \
+            "filtering status bar missing while filtering"
+        f7 = frames[7]
+        rows = body_item_rows(f7)
+        assert len(rows) == 10, f"A: final frame shows {len(rows)} item rows"
+        labels = [ln.split("item-")[1].split(" ")[0] for ln in rows]
+        assert labels == ["%02d" % i for i in range(10, 20)], \
+            f"A: narrowed window wrong: {labels}"
+        cur_rows = [ln for ln in f7 if "\u25b8" in ln]
+        assert len(cur_rows) == 1 and "item-10" in cur_rows[0], \
+            f"A: cursor not on the first match: {cur_rows}"
+        assert any("/ item-1" in ln for ln in f7), \
+            "final frame lacks the typed filter text in the prompt"
+        # --- B: Esc clears the filter; the full list returns; then select
+        frames.clear()
+        keys = iter(["/", "z", "esc", "down", "enter"])
+        setattr(tui, "read_key", lambda: next(keys))
+        picked = tui.select("t", items, render, arrows=True)
+        assert picked == "item-01", f"B: returned {picked!r}"
+        flush()
+        assert any(any("no matches" in ln for ln in f) for f in frames), \
+            "B: no 'no matches' frame for a zero-match filter"
+        assert not any("no matches" in ln for ln in frames[-1]), \
+            "B: no-match line survived after Esc"
+        assert not any("filtering" in ln for ln in frames[-1]), \
+            "B: filtering status survived after Esc"
+        assert any("item-00" in ln for ln in body_item_rows(frames[-1])), \
+            "B: full list did not return after Esc"
+        # --- C: short lists never intercept '/' (byte-compatible legacy)
+        frames.clear()
+        keys = iter(["/", "enter"])
+        setattr(tui, "read_key", lambda: next(keys))
+        picked = tui.select("t", ["a", "b", "c"], render, arrows=True)
+        assert picked == "a", f"C: returned {picked!r}, expected 'a'"
+        flush()
+        assert not any("/ " in ln for ln in frames[-1]), \
+            "C: short list showed a filter prompt"
+        # --- D: while filtering, q types into the buffer (no cancel);
+        #     backspace deletes; Esc exits the filter; q then cancels.
+        frames.clear()
+        keys = iter(["/", "q", "\x08", "esc", "q"])
+        setattr(tui, "read_key", lambda: next(keys))
+        picked = tui.select("t", items, render, arrows=True)
+        assert picked is None, f"D: returned {picked!r}, expected None (cancel)"
+        flush()
+        assert any(any("no matches for 'q'" in ln for ln in f)
+                   for f in frames), \
+            "D: 'q' was not typed into the filter buffer"
+        # --- E: up/down move within the matches; Enter picks the moved one
+        frames.clear()
+        keys = iter(["/", "i", "t", "e", "m", "-", "1", "down", "enter"])
+        setattr(tui, "read_key", lambda: next(keys))
+        picked = tui.select("t", items, render, arrows=True)
+        assert picked == "item-11", f"E: returned {picked!r}, expected 'item-11'"
+        # --- F: the help overlay documents the filter key
+        flush()  # dump E's trailing unflushed frame
+        frames.clear()
+        keys = iter(["?", "?", "q"])  # open help, close it, then cancel
+        setattr(tui, "read_key", lambda: next(keys))
+        tui.select("t", items, render, arrows=True)
+        flush()
+        assert any("Keybindings" in ln for ln in frames[1]), "F: help did not open"
+        assert any("filter" in ln.lower() for ln in frames[1]), \
+            "F: help overlay lacks the filter keybinding"
+        # --- width cap: every drawn line (all frames, all scenarios)
+        for ln in all_lines:
+            if T.visible_width(ln) > 100:
+                raise AssertionError(f"frame line > 100 cols: {ln[:60]!r}")
+    finally:
+        setattr(tui, "out", orig_out)
+        setattr(tui, "clear", orig_clear)
+        tui.HELP_OPEN = False
+        try:
+            delattr(tui, "read_key")  # restore the real read_key
+        except AttributeError:
+            pass
+    return ("30-item list: '/' filter narrows live to matches (item-1 -> 10 "
+            "rows), Enter picks the highlighted match, up/down move within "
+            "matches, Esc clears (q types, never cancels, backspace deletes), "
+            "short lists ignore '/', help documents '/', <=100 cols")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -1513,6 +1645,7 @@ def main():
     check("evidence-fresh", t_evidence_fresh)
     check("readme-themes", t_readme_themes)
     check("theme-picker", t_theme_picker)
+    check("list-filter", t_list_filter)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
