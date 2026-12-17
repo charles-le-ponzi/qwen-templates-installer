@@ -111,6 +111,11 @@ so nothing here goes stale.
 --update-packs      replace existing hub pack files
 --force-wrap        re-wrap an already-wrapped model
 --env-file FILE     file with HF_TOKEN=... (only needed for private repos)
+--verify            verify-only mode: read back every wrapped model's LM
+                    Studio config and confirm the attached template matches
+                    a freshly downloaded jinja; prints OK or a loud WARNING
+                    with manual-paste steps; installs/wraps nothing
+                    (combine with --model-key to check one wrapper)
 ```
 
 `tui.py` also accepts `--no-arrows` (force number-input mode).
@@ -132,4 +137,8 @@ so nothing here goes stale.
   configs). You only see `[attach] OK: ... verified on disk` when the
   read-back passed; anything else prints a loud WARNING with the
   manual-paste steps.
+- **Re-check anytime with `--verify`:** verify-only mode reads the existing
+  wrappers' configs and compares the attached template against a freshly
+  downloaded jinja — no packs, no wrapping, no config writes. Use it after a
+  LM Studio update or when inference looks wrong.
 - CapLift by SegaraRai; background: LM Studio issue #1321.

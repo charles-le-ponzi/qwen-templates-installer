@@ -1696,6 +1696,113 @@ def t_attach_verify():
             "loud WARNING + manual-paste fallback on clobber")
 
 
+# 33. Feature: verify-only mode (round 023). --verify / run_verify() reads
+#     the caplift registry, re-downloads each family's jinja, and compares it
+#     against the wrapper's on-disk llm.load.promptTemplate field — WITHOUT
+#     installing, wrapping, or writing to LM Studio's config. OK path prints
+#     '[verify] OK' + exit 0; tampered/missing config prints a loud WARNING
+#     with manual-paste steps + exit 1; the config file must be byte-identical
+#     after the run (read-only guarantee). Sandbox: CAPLIFT_REGISTRY + CFG_ROOT
+#     + CAPLIFT_DIR monkeypatched; _download_jinja_text faked (no network).
+def t_verify_only():
+    import io as _io
+    sys.path.insert(0, str(ROOT))
+    import caplift_setup as cs
+    for name in ("run_verify", "verify_one_wrapper", "_download_jinja_text"):
+        if getattr(cs, name, None) is None:
+            raise AssertionError(f"{name}() not implemented")
+    jinja_text = "{#- t -#}\nhello\n"
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        reg_path = root / "registry.json"
+        cfg_root = root / "cfg"
+        caplift_dir = root / "caplift"
+        entry = {"modelKey": "local/target-1", "wrapperModelId": "local/wrap-1",
+                 "targetDir": "", "baseModelId": "ponzles/qwen4-35b-a3b"}
+        reg_path.write_text(json.dumps({"wrappedModels": [entry]}), encoding="utf-8")
+        # real attach via the real code path, then fake the download
+        cs.attach_template(cfg_root, "local/wrap-1",
+                           _write_tmp_jinja(root, jinja_text))
+        cfg_file = cfg_root / "local" / "wrap-1.json"
+        before = cfg_file.read_bytes()
+        real_dl = cs._download_jinja_text
+        real_reg, real_cfg, real_cap = (cs.CAPLIFT_REGISTRY, cs.CFG_ROOT, cs.CAPLIFT_DIR)
+        cs.CAPLIFT_REGISTRY = reg_path
+        cs.CFG_ROOT = cfg_root
+        cs.CAPLIFT_DIR = caplift_dir
+        cs._download_jinja_text = lambda fam, token=None: (jinja_text, None)
+        try:
+            # --- OK path: exit 0, '[verify] OK', config untouched
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_verify()
+            out = buf.getvalue()
+            assert rc == 0, f"happy path exit {rc}: {out}"
+            assert "[verify] OK" in out, out
+            assert "1/1" in out, out
+            assert cfg_file.read_bytes() == before, "run_verify wrote to the config!"
+            assert not (caplift_dir).exists(), "OK path must not cache a jinja"
+            # --- tampered config: exit 1, WARNING + manual-paste + jinja path
+            data = json.loads(cfg_file.read_text(encoding="utf-8"))
+            data["load"]["fields"][0]["value"]["jinjaPromptTemplate"]["template"] = "clobbered"
+            cfg_file.write_text(json.dumps(data), encoding="utf-8")
+            tampered = cfg_file.read_bytes()
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_verify()
+            out = buf.getvalue()
+            assert rc == 1, f"tampered exit {rc}: {out}"
+            assert "WARNING" in out and "manual fallback" in out, out
+            assert "mismatch" in out, out
+            assert str(caplift_dir / "chat_template-qwen4-35b-a3b.jinja") in out, \
+                f"WARNING lacks the cached jinja path: {out}"
+            assert cfg_file.read_bytes() == tampered, "WARNING path wrote to the config!"
+            # --- missing config: exit 1, WARNING names the missing file
+            cfg_file.unlink()
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_verify()
+            out = buf.getvalue()
+            assert rc == 1 and "WARNING" in out and "not found" in out, out
+            # --- unknown --model-key: exit 1, names the key
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_verify(model_key="local/nope")
+            assert rc == 1 and "local/nope" in buf.getvalue(), buf.getvalue()
+            # --- download failure degrades: attached field still detected
+            cs.attach_template(cfg_root, "local/wrap-1",
+                               _write_tmp_jinja(root, jinja_text))
+            cs._download_jinja_text = lambda fam, token=None: (None, "offline")
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_verify()
+            out = buf.getvalue()
+            assert rc == 0 and "NOT compared" in out, \
+                f"offline+attached should pass with a warning: {out} / {buf.getvalue()}"
+            # --- registry unreadable: exit 1, loud, no crash
+            reg_path.write_text("{not json", encoding="utf-8")
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_verify()
+            assert rc == 1 and "unreadable" in buf.getvalue(), buf.getvalue()
+        finally:
+            cs._download_jinja_text = real_dl
+            cs.CAPLIFT_REGISTRY, cs.CFG_ROOT, cs.CAPLIFT_DIR = real_reg, real_cfg, real_cap
+    # --- CLI surface: --verify in --help, and it short-circuits before install
+    r = subprocess.run([sys.executable, str(SCRIPT), "--help"],
+                       capture_output=True, text=True, timeout=60,
+                       encoding="utf-8", errors="replace")
+    assert r.returncode == 0 and "--verify" in r.stdout, r.stdout[-200:]
+    return ("run_verify: OK/tampered/missing/offline/corrupt-registry all correct; "
+            "config byte-identical after every run (read-only); --verify in --help")
+
+
+def _write_tmp_jinja(root, text):
+    p = root / "tpl-verify.jinja"
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -1736,6 +1843,7 @@ def main():
     check("theme-picker", t_theme_picker)
     check("list-filter", t_list_filter)
     check("attach-verify", t_attach_verify)
+    check("verify-only", t_verify_only)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

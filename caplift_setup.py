@@ -443,6 +443,165 @@ def verify_wrapper(model_key):
     print("[verify] wrapper not found in tracked list; skipping")
 
 
+def _config_path_for(cfg_root, model_key):
+    """Mirror attach_template()'s owner/name config-path resolution."""
+    if '/' in model_key:
+        owner, name = model_key.split('/', 1)
+    else:
+        owner, name = 'local', model_key
+    return Path(cfg_root) / owner / f"{name}.json"
+
+
+def _download_jinja_text(fam, token=None):
+    """Re-download a family's raw jinja template. Returns (text|None, err|None).
+
+    Used by --verify: the check compares the attached template against a
+    FRESH download, not a possibly-stale local copy.
+    """
+    jurl = f"https://huggingface.co/{fam['hf_repo']}/resolve/main/chat_template.jinja"
+    try:
+        return http_get(jurl, token=token, as_bytes=False), None
+    except Exception as e:  # noqa: BLE001 - verify degrades, never crashes
+        return None, f"{jurl} ({e})"
+
+
+def _check_attached_against(cfg_path, jinja_text):
+    """verify_attachment() against an in-memory jinja string."""
+    if not Path(cfg_path).exists():
+        return False, f"config file not found: {cfg_path} (never attached?)"
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile("w", suffix=".jinja", delete=False,
+                                         encoding="utf-8", newline="") as fh:
+            fh.write(jinja_text)
+            tmp = fh.name
+        return verify_attachment(cfg_path, tmp)
+    finally:
+        if tmp:
+            Path(tmp).unlink(missing_ok=True)
+
+
+def verify_one_wrapper(entry, token=None):
+    """Read-back verify ONE caplift registry entry. Returns True when OK.
+
+    Prints '[verify] OK ...' or a loud '[verify] WARNING ...' with the
+    manual-paste steps. NEVER writes to LM Studio's config: the only write
+    is caching the re-downloaded jinja into CAPLIFT_DIR so the manual-paste
+    fallback has a file to point at.
+    """
+    wrapper_key = entry.get("wrapperModelId", "")
+    model_key = entry.get("modelKey", "?")
+    if not wrapper_key:
+        print(f"[verify] WARNING: {model_key}: registry entry has no wrapperModelId")
+        return False
+    cfg_path = _config_path_for(CFG_ROOT, wrapper_key)
+    # Family detection: single match -> that family; ambiguous/none -> try
+    # every family's jinja and accept an exact match against any of them.
+    probe = {"displayName": wrapper_key, "path": entry.get("targetDir", ""),
+             "publisher": entry.get("baseModelId", "")}
+    fam_keys = [k for k, f in FAMILIES.items() if matches_family(probe, f)]
+    if not fam_keys:
+        fam_keys = list(FAMILIES)
+    best = None  # (ok, detail, jinja_text|None, fam_key|None)
+    for k in fam_keys:
+        text, err = _download_jinja_text(FAMILIES[k], token=token)
+        if text is None:
+            continue
+        ok, detail = _check_attached_against(cfg_path, text)
+        if ok:
+            best = (True, detail, text, k)
+            break
+        best = best or (ok, detail, text, k)
+    if best is None:
+        # No jinja could be downloaded: check field presence only.
+        try:
+            data = json.loads(cfg_path.read_text(encoding="utf-8"))
+            fields = data.get("load", {}).get("fields", [])
+            n = len([f for f in fields if f.get("key") == "llm.load.promptTemplate"])
+        except (OSError, json.JSONDecodeError, AttributeError) as e:
+            print(f"[verify] WARNING: {model_key}: config unreadable ({e})")
+            print("[verify]        manual fallback: re-run the installer, or set Prompt")
+            print("[verify]        Template to Manual Jinja and paste the raw jinja from:")
+            for f in FAMILIES.values():
+                print(f"[verify]        https://huggingface.co/{f['hf_repo']}/resolve/main/chat_template.jinja")
+            return False
+        if n == 1:
+            print(f"[verify] WARNING: {model_key}: promptTemplate attached, but the jinja")
+            print("[verify]        could not be re-downloaded; content NOT compared.")
+            print("[verify]        manual fallback if inference looks wrong: set Prompt")
+            print("[verify]        Template to Manual Jinja and paste the raw file.")
+            return True  # attached; comparison impossible -> not a failure
+        print(f"[verify] WARNING: {model_key}: {n} promptTemplate field(s) "
+              f"(expected 1); jinja could not be re-downloaded")
+        print("[verify]        manual fallback: re-run the installer, or set Prompt")
+        print("[verify]        Template to Manual Jinja and paste the raw jinja from:")
+        for f in FAMILIES.values():
+            print(f"[verify]        https://huggingface.co/{f['hf_repo']}/resolve/main/chat_template.jinja")
+        return False
+    ok, detail, text, fam_key = best
+    if ok:
+        print(f"[verify] OK: {model_key}: {detail} (wrapper {wrapper_key}, "
+              f"family {fam_key})")
+        return True
+    # Loud WARNING + manual-paste steps; cache the jinja for the paste.
+    jdst = None
+    if text is not None and fam_key:
+        try:
+            CAPLIFT_DIR.mkdir(parents=True, exist_ok=True)
+            jdst = CAPLIFT_DIR / f"chat_template-{FAMILIES[fam_key]['pack_subdir']}.jinja"
+            jdst.write_text(text, encoding="utf-8")
+        except OSError:
+            jdst = None
+    print(f"[verify] WARNING: {model_key}: {detail} (wrapper {wrapper_key})")
+    print("[verify]        manual fallback: in LM Studio open the wrapper's settings,")
+    print("[verify]        set Prompt Template to Manual Jinja and paste the raw file:")
+    if jdst:
+        print(f"[verify]        {jdst}")
+        print("[verify]        (use the file directly - do not copy from a web viewer,")
+        print("[verify]         it HTML-escapes think tags)")
+    else:
+        for f in FAMILIES.values():
+            print(f"[verify]        https://huggingface.co/{f['hf_repo']}/resolve/main/chat_template.jinja")
+    return False
+
+
+def run_verify(model_key=None, env_file=None):
+    """Verify-only mode: check existing wrappers' configs, install nothing.
+
+    Returns 0 when every checked wrapper verified, 1 otherwise.
+    """
+    for _s in (sys.stdout, sys.stderr):
+        try:
+            _s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    try:
+        reg = json.loads(CAPLIFT_REGISTRY.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        print(f"[verify] WARNING: caplift registry not found/unreadable: {CAPLIFT_REGISTRY}")
+        print("[verify]        nothing to verify (no wrappers tracked?). Run the installer first.")
+        return 1
+    entries = reg.get("wrappedModels", [])
+    if model_key:
+        entries = [w for w in entries if w.get("modelKey") == model_key]
+        if not entries:
+            print(f"[verify] WARNING: --model-key {model_key} not in the caplift registry")
+            return 1
+    if not entries:
+        print("[verify] no wrapped models in the caplift registry; nothing to verify.")
+        return 0
+    token = None
+    if env_file or os.environ.get("HF_TOKEN"):
+        import argparse as _ap
+        token = load_token(_ap.Namespace(env_file=env_file))
+    print(f"[verify] checking {len(entries)} wrapped model(s) "
+          f"(config read-back, no installs)")
+    oks = [verify_one_wrapper(w, token=token) for w in entries]
+    n_ok = sum(1 for o in oks if o)
+    print(f"\n[verify] {n_ok}/{len(oks)} wrapper(s) verified")
+    return 0 if n_ok == len(oks) else 1
+
+
 def run_install(family=None, model_key=None, dry_run=False, no_wrap=False,
                 no_attach=False, update_packs=False, force_wrap=False,
                 env_file=None, verbose=True):
@@ -725,8 +884,14 @@ def main():
     ap.add_argument("--update-packs", action="store_true", help="replace existing hub pack files")
     ap.add_argument("--force-wrap", action="store_true", help="re-wrap even if already wrapped")
     ap.add_argument("--env-file", default=None, help="file with HF_TOKEN=... for private repo downloads")
+    ap.add_argument("--verify", action="store_true",
+                    help="verify-only: read back existing wrappers' LM Studio configs "
+                         "and confirm the attached template matches a fresh jinja download "
+                         "(installs nothing)")
     ap.add_argument("--tui", action="store_true", help="launch the interactive TUI (tui.py)")
     args = ap.parse_args()
+    if args.verify:
+        raise SystemExit(run_verify(model_key=args.model_key, env_file=args.env_file))
     if args.tui:
         raise SystemExit(run_tui())
     raise SystemExit(run_install(
