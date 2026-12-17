@@ -540,11 +540,17 @@
         ]
       },
       "snapshot": null,
-      "verdict": null,
-      "scores": {},
-      "verified": [],
-      "not_verified": [],
-      "commit": null,
+      "verdict": "KEEP",
+      "scores": {
+        "total": 100.0
+      },
+      "verified": [
+        "eval 30/30 green incl. new theme-picker check: live-apply on arrow move, Enter/number apply+save_theme persistence, q/Esc revert w/o save, help overlay, select() 't' hook in BOTH arrow+number modes ('t' never invalid-choice), <=100 cols width cap"
+      ],
+      "not_verified": [
+        "live-terminal visual QA of the picker (headless harness + frame capture only; picker never seen in a real terminal)"
+      ],
+      "commit": "b411874",
       "started_at": "2026-12-17T02:13:25",
       "evals": [
         {
