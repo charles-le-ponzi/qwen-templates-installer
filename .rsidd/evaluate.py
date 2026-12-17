@@ -1803,6 +1803,131 @@ def _write_tmp_jinja(root, text):
     return p
 
 
+# 34. Feature: verify repair mode (round 024). --verify --fix /
+#     run_verify(fix=True): pass 1 verifies every wrapper (read-only), then
+#     every failed wrapper gets its template re-attached via the idempotent
+#     attach_template() and re-verified; the run prints a fixed/still-broken
+#     summary. Sandbox: CAPLIFT_REGISTRY + CFG_ROOT + CAPLIFT_DIR
+#     monkeypatched; _download_jinja_text faked (no network); the per-run
+#     download cache is asserted (one download per family per run).
+def t_verify_fix():
+    import io as _io
+    sys.path.insert(0, str(ROOT))
+    import caplift_setup as cs
+    if getattr(cs, "fix_one_wrapper", None) is None:
+        raise AssertionError("fix_one_wrapper() not implemented")
+    import inspect
+    if "fix" not in inspect.signature(cs.run_verify).parameters:
+        raise AssertionError("run_verify() has no fix parameter")
+    jinja_text = "{#- t -#}\nhello\n"
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        reg_path = root / "registry.json"
+        cfg_root = root / "cfg"
+        caplift_dir = root / "caplift"
+        entries = [
+            {"modelKey": "local/good-1", "wrapperModelId": "local/wrap-3",
+             "targetDir": "", "baseModelId": "ponzles/qwen3.8-27b"},
+            {"modelKey": "local/tampered-1", "wrapperModelId": "local/wrap-1",
+             "targetDir": "", "baseModelId": "ponzles/qwen4-35b-a3b"},
+            {"modelKey": "local/missing-1", "wrapperModelId": "local/wrap-2",
+             "targetDir": "", "baseModelId": "ponzles/qwen4-35b-a3b"},
+        ]
+        reg_path.write_text(json.dumps({"wrappedModels": entries}), encoding="utf-8")
+        # good-1 attached correctly; tampered-1 attached then clobbered;
+        # missing-1 has no config at all
+        j1 = _write_tmp_jinja(root, jinja_text)
+        cs.attach_template(cfg_root, "local/wrap-3", j1)
+        cs.attach_template(cfg_root, "local/wrap-1", j1)
+        p1 = cfg_root / "local" / "wrap-1.json"
+        data = json.loads(p1.read_text(encoding="utf-8"))
+        data["load"]["fields"][0]["value"]["jinjaPromptTemplate"]["template"] = "clobbered"
+        p1.write_text(json.dumps(data), encoding="utf-8")
+        real_dl = cs._download_jinja_text
+        real_reg, real_cfg, real_cap = cs.CAPLIFT_REGISTRY, cs.CFG_ROOT, cs.CAPLIFT_DIR
+        cs.CAPLIFT_REGISTRY = reg_path
+        cs.CFG_ROOT = cfg_root
+        cs.CAPLIFT_DIR = caplift_dir
+        dl_calls = []
+
+        def fake_dl(fam, token=None):
+            dl_calls.append(fam["hf_repo"])
+            return (jinja_text, None)
+
+        cs._download_jinja_text = fake_dl
+        try:
+            # --- repair run: 2 broken fixed, good one untouched, exit 0
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_verify(fix=True)
+            out = buf.getvalue()
+            assert rc == 0, f"exit {rc}: {out}"
+            assert "[fix] summary: 2 fixed, 0 still broken" in out, out
+            assert "3/3" in out, out
+            assert "[fix] OK: local/tampered-1" in out, out
+            assert "[fix] OK: local/missing-1" in out, out
+            # all three configs verify on disk after the repair
+            for wk in ("wrap-1", "wrap-2", "wrap-3"):
+                ok, _d = cs._check_attached_against(
+                    cfg_root / "local" / f"{wk}.json", jinja_text)
+                assert ok, f"{wk} not fixed on disk"
+            # per-run download cache: family 2's jinja downloaded exactly once
+            assert dl_calls.count(
+                "ponzles/Qwen4-35B-A3B-Advanced-Chat-Template") == 1, dl_calls
+            # --- unrelated fields survive the repair (idempotent attach)
+            data = json.loads(p1.read_text(encoding="utf-8"))
+            data["load"]["fields"].append({"key": "llm.load.sentinel", "value": 1})
+            for f in data["load"]["fields"]:
+                if f.get("key") == "llm.load.promptTemplate":
+                    f["value"]["jinjaPromptTemplate"]["template"] = "clobbered2"
+            p1.write_text(json.dumps(data), encoding="utf-8")
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_verify(fix=True)
+            out = buf.getvalue()
+            assert rc == 0 and "[fix] summary: 1 fixed, 0 still broken" in out, out
+            data2 = json.loads(p1.read_text(encoding="utf-8"))
+            keys = [f.get("key") for f in data2["load"]["fields"]]
+            assert "llm.load.sentinel" in keys, \
+                f"repair dropped unrelated fields: {keys}"
+            ok, _d = cs._check_attached_against(p1, jinja_text)
+            assert ok, "tampered config not repaired"
+            # --- still broken: offline jinja + missing config -> exit 1
+            reg2 = root / "registry2.json"
+            reg2.write_text(json.dumps({"wrappedModels": [
+                {"modelKey": "local/off-1", "wrapperModelId": "local/wrap-9",
+                 "targetDir": "", "baseModelId": "ponzles/qwen4-35b-a3b"}]}),
+                encoding="utf-8")
+            cs.CAPLIFT_REGISTRY = reg2
+            cs._download_jinja_text = lambda fam, token=None: (None, "offline")
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_verify(fix=True)
+            out = buf.getvalue()
+            assert rc == 1, f"offline exit {rc}: {out}"
+            assert "[fix] summary: 0 fixed, 1 still broken" in out, out
+            assert "no jinja could be" in out, out
+        finally:
+            cs._download_jinja_text = real_dl
+            cs.CAPLIFT_REGISTRY, cs.CFG_ROOT, cs.CAPLIFT_DIR = real_reg, real_cfg, real_cap
+    # --- CLI surface: --fix in --help; --fix alone implies verify (read-only
+    #     probe: an unknown --model-key short-circuits before any download)
+    r = subprocess.run([sys.executable, str(SCRIPT), "--help"],
+                       capture_output=True, text=True, timeout=60,
+                       encoding="utf-8", errors="replace")
+    assert r.returncode == 0 and "--fix" in r.stdout, r.stdout[-200:]
+    r = subprocess.run([sys.executable, str(SCRIPT), "--fix",
+                        "--model-key", "local/definitely-not-in-registry"],
+                       capture_output=True, text=True, timeout=120,
+                       encoding="utf-8", errors="replace")
+    assert r.returncode == 1 and "not in the caplift registry" in (r.stdout + r.stderr), \
+        f"--fix alone did not reach run_verify: rc={r.returncode} {(r.stdout + r.stderr)[-200:]}"
+    return ("run_verify(fix): 2 fixed/0 still broken exit 0, all configs verify "
+            "on disk, per-run download cache (1 dl/family), unrelated fields "
+            "preserved; offline -> 0 fixed/1 still broken exit 1; --fix in "
+            "--help and implies --verify")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -1844,6 +1969,7 @@ def main():
     check("list-filter", t_list_filter)
     check("attach-verify", t_attach_verify)
     check("verify-only", t_verify_only)
+    check("verify-fix", t_verify_fix)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

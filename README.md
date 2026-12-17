@@ -116,6 +116,9 @@ so nothing here goes stale.
                     a freshly downloaded jinja; prints OK or a loud WARNING
                     with manual-paste steps; installs/wraps nothing
                     (combine with --model-key to check one wrapper)
+--fix               with --verify: repair mode - re-attach the template to
+                    every wrapper that failed verification (idempotent),
+                    then re-verify; prints a fixed/still-broken summary
 ```
 
 `tui.py` also accepts `--no-arrows` (force number-input mode).
@@ -141,4 +144,9 @@ so nothing here goes stale.
   wrappers' configs and compares the attached template against a freshly
   downloaded jinja — no packs, no wrapping, no config writes. Use it after a
   LM Studio update or when inference looks wrong.
+- **Repair in one command with `--verify --fix`:** every wrapper that fails
+  verification gets its template re-attached automatically (the same
+  idempotent attach the installer uses — unrelated config fields are kept),
+  then re-verified; the run ends with a `fixed / still broken` summary.
+  `--fix` alone implies `--verify`.
 - CapLift by SegaraRai; background: LM Studio issue #1321.

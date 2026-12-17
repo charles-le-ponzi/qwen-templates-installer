@@ -481,13 +481,25 @@ def _check_attached_against(cfg_path, jinja_text):
             Path(tmp).unlink(missing_ok=True)
 
 
-def verify_one_wrapper(entry, token=None):
+def _jinja_cache_get(cache, fam_key, token):
+    """Fetch a family's jinja once per run_verify/cache; returns (text|None, err|None)."""
+    if cache is not None and fam_key in cache:
+        return cache[fam_key]
+    res = _download_jinja_text(FAMILIES[fam_key], token=token)
+    if cache is not None:
+        cache[fam_key] = res
+    return res
+
+
+def verify_one_wrapper(entry, token=None, cache=None):
     """Read-back verify ONE caplift registry entry. Returns True when OK.
 
     Prints '[verify] OK ...' or a loud '[verify] WARNING ...' with the
     manual-paste steps. NEVER writes to LM Studio's config: the only write
     is caching the re-downloaded jinja into CAPLIFT_DIR so the manual-paste
-    fallback has a file to point at.
+    fallback has a file to point at. The cache dict (family key -> download
+    result) is shared across wrappers so each family's jinja downloads once
+    per run.
     """
     wrapper_key = entry.get("wrapperModelId", "")
     model_key = entry.get("modelKey", "?")
@@ -504,7 +516,7 @@ def verify_one_wrapper(entry, token=None):
         fam_keys = list(FAMILIES)
     best = None  # (ok, detail, jinja_text|None, fam_key|None)
     for k in fam_keys:
-        text, err = _download_jinja_text(FAMILIES[k], token=token)
+        text, err = _jinja_cache_get(cache, k, token)
         if text is None:
             continue
         ok, detail = _check_attached_against(cfg_path, text)
@@ -565,9 +577,64 @@ def verify_one_wrapper(entry, token=None):
     return False
 
 
-def run_verify(model_key=None, env_file=None):
+def fix_one_wrapper(entry, token=None, cache=None):
+    """Repair ONE failed wrapper: re-attach the template, then re-verify.
+
+    Uses the idempotent attach_template() (replaces any existing
+    llm.load.promptTemplate field, keeps every other field) and the same
+    family detection as verify_one_wrapper. Returns True when the wrapper
+    verifies after the repair. Never raises: an unfixable wrapper is
+    reported as still-broken, not a crash.
+    """
+    wrapper_key = entry.get("wrapperModelId", "")
+    model_key = entry.get("modelKey", "?")
+    if not wrapper_key:
+        print(f"[verify] WARNING: {model_key}: registry entry has no wrapperModelId")
+        return False
+    probe = {"displayName": wrapper_key, "path": entry.get("targetDir", ""),
+             "publisher": entry.get("baseModelId", "")}
+    fam_keys = [k for k, f in FAMILIES.items() if matches_family(probe, f)]
+    if not fam_keys:
+        fam_keys = list(FAMILIES)
+    cfg_path = _config_path_for(CFG_ROOT, wrapper_key)
+    # Try each candidate family: attach its jinja, then re-verify against
+    # it. Stop at the first family that verifies (exact content match).
+    any_dl = False
+    for k in fam_keys:
+        text, err = _jinja_cache_get(cache, k, token)
+        if text is None:
+            continue
+        any_dl = True
+        try:
+            CAPLIFT_DIR.mkdir(parents=True, exist_ok=True)
+            jdst = CAPLIFT_DIR / f"chat_template-{FAMILIES[k]['pack_subdir']}.jinja"
+            jdst.write_text(text, encoding="utf-8")
+            attach_template(CFG_ROOT, wrapper_key, jdst)
+        except Exception as e:  # noqa: BLE001 - repair must never crash the run
+            print(f"[fix] WARNING: {model_key}: repair failed ({e}); manual "
+                  f"fallback: paste the jinja into the wrapper's Prompt Template")
+            return False
+        ok, detail = _check_attached_against(cfg_path, text)
+        if ok:
+            print(f"[fix] OK: {model_key}: re-attached and re-verified "
+                  f"(family {k})")
+            return True
+    if not any_dl:
+        print(f"[fix] WARNING: {model_key}: still broken - no jinja could be "
+              f"re-downloaded; retry when online, or paste the jinja manually "
+              f"into the wrapper's Prompt Template")
+    else:
+        print(f"[fix] WARNING: {model_key}: still broken after re-attach (no "
+              f"candidate family verified); manual fallback: paste the jinja "
+              f"into the wrapper's Prompt Template")
+    return False
+
+
+def run_verify(model_key=None, env_file=None, fix=False):
     """Verify-only mode: check existing wrappers' configs, install nothing.
 
+    With fix=True, wrappers that fail verification are re-attached (repair
+    mode) and re-verified; a fixed/still-broken summary is printed.
     Returns 0 when every checked wrapper verified, 1 otherwise.
     """
     for _s in (sys.stdout, sys.stderr):
@@ -594,12 +661,28 @@ def run_verify(model_key=None, env_file=None):
     if env_file or os.environ.get("HF_TOKEN"):
         import argparse as _ap
         token = load_token(_ap.Namespace(env_file=env_file))
-    print(f"[verify] checking {len(entries)} wrapped model(s) "
-          f"(config read-back, no installs)")
-    oks = [verify_one_wrapper(w, token=token) for w in entries]
+    mode = ("config read-back + repair (re-attach failed wrappers)"
+            if fix else "config read-back, no installs")
+    print(f"[verify] checking {len(entries)} wrapped model(s) ({mode})")
+    cache = {}
+    # Pass 1: verify every wrapper (verify-only semantics, read-only).
+    oks = [verify_one_wrapper(w, token=token, cache=cache) for w in entries]
     n_ok = sum(1 for o in oks if o)
-    print(f"\n[verify] {n_ok}/{len(oks)} wrapper(s) verified")
-    return 0 if n_ok == len(oks) else 1
+    if not fix:
+        print(f"\n[verify] {n_ok}/{len(oks)} wrapper(s) verified")
+        return 0 if n_ok == len(oks) else 1
+    # Pass 2 (repair): re-attach the template to every wrapper that failed
+    # pass 1, then re-verify it (cache is warm: no extra downloads).
+    failed = [w for w, o in zip(entries, oks) if not o]
+    n_fixed = 0
+    for w in failed:
+        if fix_one_wrapper(w, token=token, cache=cache):
+            n_fixed += 1
+    still = len(failed) - n_fixed
+    print(f"\n[verify] {n_ok + n_fixed}/{len(oks)} wrapper(s) verified "
+          f"after repair")
+    print(f"[fix] summary: {n_fixed} fixed, {still} still broken")
+    return 0 if still == 0 else 1
 
 
 def run_install(family=None, model_key=None, dry_run=False, no_wrap=False,
@@ -888,10 +971,15 @@ def main():
                     help="verify-only: read back existing wrappers' LM Studio configs "
                          "and confirm the attached template matches a fresh jinja download "
                          "(installs nothing)")
+    ap.add_argument("--fix", action="store_true",
+                    help="with --verify: repair mode - re-attach the template to every "
+                         "wrapper that failed verification, then re-verify; prints a "
+                         "fixed/still-broken summary")
     ap.add_argument("--tui", action="store_true", help="launch the interactive TUI (tui.py)")
     args = ap.parse_args()
-    if args.verify:
-        raise SystemExit(run_verify(model_key=args.model_key, env_file=args.env_file))
+    if args.verify or args.fix:
+        raise SystemExit(run_verify(model_key=args.model_key, env_file=args.env_file,
+                                    fix=args.fix))
     if args.tui:
         raise SystemExit(run_tui())
     raise SystemExit(run_install(
