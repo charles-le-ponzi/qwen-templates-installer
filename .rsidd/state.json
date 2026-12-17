@@ -634,7 +634,7 @@
       "not_verified": [
         "real LM Studio end-to-end: the installer was never run against the live LM Studio install (evaluator contract: sandbox only); read-back verified against a sandboxed config written by the real attach_template code path"
       ],
-      "commit": null,
+      "commit": "82fb381",
       "started_at": "2026-12-17T05:42:49",
       "evals": [
         {
@@ -642,6 +642,29 @@
           "total": 100.0
         }
       ]
+    },
+    {
+      "id": 23,
+      "job": "Verify-only mode: --verify flag checks an existing wrapper's config read-back (llm.load.promptTemplate attached + matches a re-downloaded jinja) without installing/wrapping; prints OK or WARNING with manual-paste steps; add evaluator check - concept-check first",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py",
+        "README.md"
+      ],
+      "intent": {
+        "planned_files": [
+          "caplift_setup.py",
+          ".rsidd/evaluate.py",
+          "README.md"
+        ]
+      },
+      "snapshot": null,
+      "verdict": null,
+      "scores": {},
+      "verified": [],
+      "not_verified": [],
+      "commit": null,
+      "started_at": "2026-12-17T14:35:56"
     }
   ],
   "open_problems": [],

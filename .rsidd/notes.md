@@ -18,12 +18,7 @@ Budget: 1000000 rounds / 1000000h | target score 100
 - R015 feature/content: scrolling viewport pattern  — KEEP, score 100
 - R016 polish/previews: preview freshness - add the — KEEP, score 100
 - R017 Add 12th theme rose-pine (full schema + masc — KEEP, score 28
-
-## Round 018 — Deterministic evidence PNGs: evidence.py renders one PNG per theme from the truecolor frame (Pillow, DejaVu Sans Mono); regenerate previews/evidence (12 PNGs, drop 5 stale pre-divider variants); evaluator check evidence-fresh
-- verdict: KEEP | score: 28
-- scope: evidence.py, previews/evidence, .rsidd/evaluate.py
-- verified: evaluator 28/28 at gate; determinism: evidence.py twice -> sha256 identical all 12 PNGs; negative probes: 1 flipped byte in sakura.png -> FAIL naming sakura; rm nord.png -> FAIL missing; extra PNG -> FAIL extras; vision check rose-pine/qwen4/nord: no tofu, dividers/panels continuous; 5 stale pre-divider variants removed
-- NOT verified: live-terminal screenshot (PNGs are Pillow re-renders of frame text, not terminal captures); pixel-level vision QA of the 9 PNGs not opened (programmatic smoke only)
+- R018 Deterministic evidence PNGs: evidence.py ren — KEEP, score 28
 
 ## Round 019 — Document the theme system in README.md (currently zero theme mentions: --theme/TUI_THEME/--list-themes/persistence/--no-color) + evaluator check readme-themes
 - verdict: KEEP | score: 29
@@ -44,6 +39,12 @@ Budget: 1000000 rounds / 1000000h | target score 100
 - NOT verified: No graphical terminal screenshot: background terminal has no stdin/pty on this backend, so interactive key-presses into a real console could not be driven; verification drove the real select() code path headless (evaluator list-filter harness) and inspected captured real frames; Filtering not exercised against a live caplift/LM Studio model list end-to-end (no real model input available here); the feature is list-agnostic and covered by the 30-item harness
 
 ## Round 022 — Post-install verification: after run_install, read the wrapper's LM Studio config back and confirm the llm.load.promptTemplate field is attached; print a clear summary (attached OK, or loud WARNING with the manual-paste fallback steps) - concept-check first
-- verdict: pending | score: -
+- verdict: KEEP | score: 100
 - scope: caplift_setup.py, tui.py, .rsidd/evaluate.py, README.md
+- verified: python .rsidd/evaluate.py: 32/32 PASS score 100 (new check attach-verify: verify_attachment positive/0-field/duplicate/tampered/corrupt-JSON all correct; do_attach prints '[attach] OK ... verified on disk' only on successful read-back; simulated LM Studio clobber -> loud WARNING + manual-paste fallback + jinja path, returns False); python -m rsidd.cli eval .: SCORE 100.0/100 (theme_evaluator exit 0); all 31 pre-existing checks still pass - no regressions (dry-run, attach-template, run-install, list-filter, theme-picker)
+- NOT verified: real LM Studio end-to-end: the installer was never run against the live LM Studio install (evaluator contract: sandbox only); read-back verified against a sandboxed config written by the real attach_template code path
+
+## Round 023 — Verify-only mode: --verify flag checks an existing wrapper's config read-back (llm.load.promptTemplate attached + matches a re-downloaded jinja) without installing/wrapping; prints OK or WARNING with manual-paste steps; add evaluator check - concept-check first
+- verdict: pending | score: -
+- scope: caplift_setup.py, .rsidd/evaluate.py, README.md
 
