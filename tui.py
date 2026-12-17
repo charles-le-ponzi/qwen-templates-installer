@@ -29,6 +29,11 @@ and one-line vibes); the default theme is themes.DEFAULT_THEME.
 Theme choice persists: last successful --theme is saved to
 %LOCALAPPDATA%/qwen-templates-installer/theme.txt (or ~/.config/...) and
 restored on the next run unless --theme/TUI_THEME overrides it.
+In-TUI theme picker (round 020): press 't' on any select() screen to open
+a themed live-preview browser for the whole catalog -- arrow keys apply
+each theme as you move, Enter confirms (saved via save_theme(), same
+semantics as --theme), q/Esc reverts. Number mode: type 't' to open the
+picker, then a theme number to apply.
 
 Full-screen TUI pattern: on start the alternate screen buffer is entered
 (ESC[?1049h + cursor hide) and frames repaint with ANSI clear+home
@@ -291,11 +296,25 @@ HELP_LINES = {
         "up/down or j/k - move",
         "Enter or Space - select",
         "q or Esc - cancel",
+        "t - theme picker",
         "? or h - toggle this help",
     ],
     "select_number": [
         "type a number, then Enter - select",
         "q or empty line - cancel",
+        "t - theme picker",
+        "? or h - toggle this help",
+        "Enter - close this help",
+    ],
+    "theme_arrow": [
+        "up/down or j/k - move (live preview)",
+        "Enter or Space - apply + save",
+        "q or Esc - cancel (revert)",
+        "? or h - toggle this help",
+    ],
+    "theme_number": [
+        "type a number, then Enter - apply + save",
+        "q or empty line - cancel (revert)",
         "? or h - toggle this help",
         "Enter - close this help",
     ],
@@ -348,7 +367,12 @@ def select(title, items, render, arrows):
     height stays constant for a given list size while scrolling. Numbering
     stays ABSOLUTE (1..len(items)): typed numbers remain valid regardless of
     the visible window, and selecting an out-of-window item works in both
-    modes (arrow mode wraps as before; the window simply follows the cursor)."""
+    modes (arrow mode wraps as before; the window simply follows the cursor).
+    't' (arrow mode key / number-mode input text) opens the in-TUI theme
+    picker (round 020): live-apply + save_theme() a new theme, then the list
+    repaints in it; q/Esc inside the picker reverts to the pre-picker theme.
+    In number mode 't' is intercepted before digit validation (never an
+    invalid-choice error)."""
     global LAST_ERROR, HELP_OPEN
     LAST_ERROR = None
     HELP_OPEN = False
@@ -410,7 +434,7 @@ def select(title, items, render, arrows):
         for ln in T.panel(title, body, THEME, WIDTH, RENDERER):
             out(ln)
         if arrows:
-            out(status("up/down move", "Enter select - q cancel - ? help"))
+            out(status("up/down move", "Enter select - t theme - q cancel - ? help"))
             key = read_key()
             if HELP_OPEN:
                 # While the overlay is up: ?/h/Esc/Enter close it; every
@@ -426,10 +450,15 @@ def select(title, items, render, arrows):
                 return items[idx]
             elif key in ("q", "esc"):
                 return None
+            elif key == "t":
+                # In-TUI theme picker (round 020): live-apply + persist a
+                # new theme, then fall through to the next redraw so the
+                # list frame repaints in the new theme.
+                theme_picker(arrows)
             elif key in ("?", "h"):
                 HELP_OPEN = True
         else:
-            out(status("number mode", "type a number - q cancel - ? help"))
+            out(status("number mode", "type a number - t theme - q cancel - ? help"))
             try:
                 choice = input("number to select, q to cancel: ").strip()
             except (EOFError, KeyboardInterrupt):
@@ -438,6 +467,11 @@ def select(title, items, render, arrows):
             if HELP_OPEN and (low in ("?", "h") or choice == ""):
                 # Overlay up: ?/h or an empty line (Enter) closes it.
                 HELP_OPEN = False
+                continue
+            if low == "t":
+                # In-TUI theme picker (round 020), number mode; intercepted
+                # as input text before digit validation (never LAST_ERROR).
+                theme_picker(arrows)
                 continue
             if low in ("?", "h"):
                 # Toggle help; never an invalid-choice error.
@@ -449,6 +483,96 @@ def select(title, items, render, arrows):
                 LAST_ERROR = None
                 return items[int(choice) - 1]
             LAST_ERROR = f"invalid choice: {choice!r} - type 1-{len(items)}, or q to cancel"
+
+
+# --- in-TUI theme picker (round 020) ----------------------------------------
+# Browse the whole theme catalog from inside the TUI (no restart needed):
+# arrow mode live-applies each theme as the cursor moves (init_theme rebuilds
+# RENDERER/THEME; the next redraw shows it), Enter/Space confirms with
+# save_theme() (same persistence semantics as --theme), q/Esc reverts to the
+# theme that was active when the picker opened. Number mode applies on Enter.
+# Rendered with the SAME machinery as select(): header + T.panel + help
+# overlay + inline error slot + status bar, so every contract (constant body
+# height, ?-help toggle, <=100 cols) carries over. The catalog is fixed-size
+# (12 themes), so all rows render without the scrolling viewport.
+
+def theme_picker(arrows):
+    """Live theme browser. Returns the applied theme name, or None if
+    cancelled (the pre-picker theme is restored either way on cancel)."""
+    global LAST_ERROR, HELP_OPEN
+    LAST_ERROR = None
+    HELP_OPEN = False
+    start = THEME_NAME
+    names = list(T.THEMES)
+    help_mode = "theme_arrow" if arrows else "theme_number"
+    idx = names.index(start) if start in names else 0
+
+    def row(n, _sel=False):
+        label = f"{n:<12} {T.VIBES.get(n, '')}".rstrip()
+        if n == THEME_NAME:
+            label += "  (current)"
+        return label
+
+    while True:
+        clear()
+        for ln in header_lines():
+            out(ln)
+        out()
+        if HELP_OPEN:
+            body = help_body(help_mode)
+        else:
+            body = T.render_list(names, idx, THEME, row, arrows,
+                                 WIDTH - 4, RENDERER)
+            body = body + error_lines()
+        for ln in T.panel("Theme picker - live preview", body,
+                          THEME, WIDTH, RENDERER):
+            out(ln)
+        if arrows:
+            out(status("up/down live-preview",
+                       "Enter apply+save - q revert - ? help"))
+            key = read_key()
+            if HELP_OPEN:
+                if key in ("?", "h", "esc", "enter"):
+                    HELP_OPEN = False
+                continue
+            if key == "up" or key == "k":
+                idx = (idx - 1) % len(names)
+                init_theme(names[idx], no_color=NO_COLOR)
+            elif key == "down" or key == "j":
+                idx = (idx + 1) % len(names)
+                init_theme(names[idx], no_color=NO_COLOR)
+            elif key in ("enter", "space"):
+                save_theme(names[idx])  # persist like --theme
+                return names[idx]
+            elif key in ("q", "esc"):
+                init_theme(start, no_color=NO_COLOR)  # revert
+                return None
+            elif key in ("?", "h"):
+                HELP_OPEN = True
+        else:
+            out(status("number mode",
+                       "type a number - q revert - ? help"))
+            try:
+                choice = input("theme number, q to cancel: ").strip()
+            except (EOFError, KeyboardInterrupt):
+                init_theme(start, no_color=NO_COLOR)
+                return None
+            low = choice.lower()
+            if HELP_OPEN and (low in ("?", "h") or choice == ""):
+                HELP_OPEN = False
+                continue
+            if low in ("?", "h"):
+                HELP_OPEN = True
+                continue
+            if low == "q" or choice == "":
+                init_theme(start, no_color=NO_COLOR)  # revert
+                return None
+            if choice.isdigit() and 1 <= int(choice) <= len(names):
+                save_theme(names[int(choice) - 1])  # persist like --theme
+                init_theme(names[int(choice) - 1], no_color=NO_COLOR)
+                return names[int(choice) - 1]
+            LAST_ERROR = (f"invalid choice: {choice!r} - "
+                          f"type 1-{len(names)}, or q to cancel")
 
 
 # --- options screen ---------------------------------------------------------

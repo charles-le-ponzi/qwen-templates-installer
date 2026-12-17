@@ -69,6 +69,10 @@ so nothing here goes stale.
 
 - **Choose:** `--theme NAME` flag or the `TUI_THEME` env var (default
   theme: `sakura`).
+- **In-TUI picker:** press `t` on any select screen (or type `t` in
+  number mode) to open a themed live-preview browser — arrow keys apply
+  each theme as you move, Enter confirms and saves it (same persistence
+  as `--theme`), `q`/Esc reverts. No restart needed.
 - **It sticks:** the choice persists across runs — saved to
   `%LOCALAPPDATA%/qwen-templates-installer/theme.txt` on Windows
   (`~/.config/...` elsewhere) — and is restored on the next run unless

@@ -520,6 +520,42 @@
       ],
       "commit": "aa95082",
       "started_at": "2026-12-16T04:29:46"
+    },
+    {
+      "id": 20,
+      "job": "In-TUI theme picker: a themed screen (reusing the select/panel/help-overlay machinery) to browse and live-apply any of the 12 themes, persisting the choice; add an evaluator check for it",
+      "scope": [
+        "tui.py",
+        ".rsidd/evaluate.py",
+        ".rsidd/eval.toml",
+        "README.md",
+        "preview.py",
+        "previews"
+      ],
+      "intent": {
+        "planned_files": [
+          "tui.py",
+          ".rsidd/evaluate.py",
+          "README.md"
+        ]
+      },
+      "snapshot": null,
+      "verdict": null,
+      "scores": {},
+      "verified": [],
+      "not_verified": [],
+      "commit": null,
+      "started_at": "2026-12-17T02:13:25",
+      "evals": [
+        {
+          "at": "2026-12-17T03:57:46",
+          "total": 100.0
+        },
+        {
+          "at": "2026-12-17T04:43:15",
+          "total": 100.0
+        }
+      ]
     }
   ],
   "open_problems": [],

@@ -1332,6 +1332,149 @@ def t_readme_themes():
     return "README documents the theme system (--list-themes/--theme/TUI_THEME/--no-color)"
 
 
+# 30. Feature: in-TUI theme picker (round 020). 't' opens theme_picker()
+#     from select() in BOTH input modes; the picker live-applies themes as
+#     the arrow cursor moves, applies + save_theme() on Enter/number, and
+#     reverts (no save) on q/Esc. Harness mirrors t_help_overlay /
+#     t_panel_height_stable: fake out/clear/input/read_key; clear()
+#     delimits frames; _config_path redirected to a temp file so persistence
+#     is verified without touching the real user config.
+def t_theme_picker():
+    sys.path.insert(0, str(ROOT))
+    import themes as T
+    import tui
+    fn = getattr(tui, "theme_picker", None)
+    if fn is None:
+        raise AssertionError("theme_picker() not implemented")
+    tui.init_theme("sakura", no_color=True)  # deterministic plain mode
+    names = list(T.THEMES)
+    orig_out, orig_clear = tui.out, tui.clear
+    frames, cur, all_lines = [], [], []
+
+    def flush():
+        if cur:  # first clear() of a screen has nothing pending
+            frames.append(list(cur))
+            all_lines.extend(cur)
+            cur.clear()
+
+    def fake_out(line=""):
+        cur.append(line)
+
+    def fake_clear():
+        flush()
+
+    orig_path = tui._config_path
+    with tempfile.TemporaryDirectory() as td:
+        fake = os.path.join(td, "theme.txt")
+        tui._config_path = lambda: fake
+        try:
+            setattr(tui, "out", fake_out)
+            setattr(tui, "clear", fake_clear)
+            # --- A: arrow mode: live-apply on move, save on Enter
+            seen = []
+            keys = iter(["down", "down", "enter"])
+
+            def spy_read_key():
+                seen.append(tui.THEME_NAME)  # theme at each keypress
+                return next(keys)
+
+            setattr(tui, "read_key", spy_read_key)
+            picked = tui.theme_picker(arrows=True)
+            assert picked == names[2], \
+                f"picker returned {picked!r}, expected {names[2]!r}"
+            assert tui.THEME_NAME == names[2], "applied theme not active"
+            assert seen == ["sakura", names[1], names[2]], \
+                f"live-apply sequence wrong: {seen}"
+            assert any("(current)" in ln and names[1] in ln
+                       for ln in frames[1]), \
+                "second frame lacks the live-applied '(current)' marker"
+            if os.path.exists(fake):
+                with open(fake, encoding="utf-8") as fh:
+                    assert fh.read().strip() == names[2], \
+                        "Enter did not persist the theme via save_theme()"
+            else:
+                raise AssertionError("Enter did not write theme.txt")
+            # --- B: cancel reverts the theme and saves nothing
+            frames.clear()
+            if os.path.exists(fake):
+                os.unlink(fake)
+            tui.init_theme("sakura", no_color=True)
+            keys = iter(["down", "q"])
+            setattr(tui, "read_key", lambda: next(keys))
+            picked = tui.theme_picker(arrows=True)
+            assert picked is None, f"cancel returned {picked!r}, expected None"
+            assert tui.THEME_NAME == "sakura", \
+                f"cancel did not revert (theme is {tui.THEME_NAME!r})"
+            assert not os.path.exists(fake), "cancel persisted a theme"
+            # --- C: picker help overlay works (theme_arrow mode)
+            flush()  # dump B's trailing unflushed frame
+            frames.clear()
+            keys = iter(["?", "h", "q"])
+            setattr(tui, "read_key", lambda: next(keys))
+            tui.theme_picker(arrows=True)
+            flush()  # include the final (post-close) frame
+            assert any("Keybindings" in ln for ln in frames[1]), \
+                "'?' did not open the picker help overlay"
+            assert not any("Keybindings" in ln for ln in frames[2]), \
+                "'h' did not close the picker help overlay"
+            # --- D: select() ARROW hook: 't' opens the picker, its 'q'
+            #     reverts, then the list still selects normally.
+            flush()  # dump C's trailing unflushed frame
+            frames.clear()
+            tui.init_theme("sakura", no_color=True)
+            keys = iter(["t", "q", "enter"])
+            setattr(tui, "read_key", lambda: next(keys))
+            picked = tui.select("t", ["a", "b"], lambda it, s: it,
+                                arrows=True)
+            assert picked == "a", \
+                f"select-after-picker returned {picked!r}, expected 'a'"
+            assert tui.THEME_NAME == "sakura", \
+                "picker cancel inside select() did not revert"
+            # --- E: select() NUMBER hook: 't' opens the picker (never an
+            #     invalid-choice error), a theme number applies+saves, the
+            #     next list digit selects.
+            flush()  # dump D's trailing unflushed frame
+            frames.clear()
+            tui.init_theme("sakura", no_color=True)
+            if os.path.exists(fake):
+                os.unlink(fake)
+            tui.LAST_ERROR = None
+            inputs = iter(["t", "3", "2"])
+            setattr(tui, "input", lambda prompt="": next(inputs))
+            picked = tui.select("t", ["a", "b"], lambda it, s: it,
+                                arrows=False)
+            assert picked == "b", \
+                f"number select-after-picker returned {picked!r}, expected 'b'"
+            assert tui.LAST_ERROR is None, \
+                f"'t' raised an invalid-choice error: {tui.LAST_ERROR!r}"
+            assert tui.THEME_NAME == names[2], \
+                f"picker number did not apply (theme {tui.THEME_NAME!r})"
+            with open(fake, encoding="utf-8") as fh:
+                assert fh.read().strip() == names[2], \
+                    "picker number did not persist via save_theme()"
+            # --- width cap: every drawn line (all frames, all modes)
+            flush()  # include the final unflushed frame
+            for ln in all_lines:
+                if T.visible_width(ln) > 100:
+                    raise AssertionError(f"frame line > 100 cols: {ln[:60]!r}")
+        finally:
+            setattr(tui, "out", orig_out)
+            setattr(tui, "clear", orig_clear)
+            tui._config_path = orig_path
+            tui.HELP_OPEN = False
+            try:
+                delattr(tui, "input")  # remove the module-level shadow
+            except AttributeError:
+                pass
+            try:
+                delattr(tui, "read_key")  # restore the real read_key
+            except AttributeError:
+                pass
+    return ("picker: live-apply on arrow move, Enter/number apply+save_theme, "
+            "q/Esc revert w/o save; help overlay ok; select() 't' hook in "
+            "BOTH modes ('t' never an invalid choice); <=100 cols")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -1369,6 +1512,7 @@ def main():
     check("vibes-complete", t_vibes_complete)
     check("evidence-fresh", t_evidence_fresh)
     check("readme-themes", t_readme_themes)
+    check("theme-picker", t_theme_picker)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
