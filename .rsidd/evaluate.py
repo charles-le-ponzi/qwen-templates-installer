@@ -1607,6 +1607,95 @@ def t_list_filter():
             "short lists ignore '/', help documents '/', <=100 cols")
 
 
+# 32. Feature: post-install verification (round 022). After attach, the
+#     wrapper config is READ BACK and the llm.load.promptTemplate field is
+#     confirmed present before success is reported. verify_attachment() is
+#     a pure read-back checker; do_attach() must print "[attach] OK" only
+#     when the field verified on disk, and a loud WARNING + manual-paste
+#     fallback otherwise (simulated by an attach_template that lands a
+#     field-less config, i.e. LM Studio clobbered it). Sandbox: CFG_ROOT +
+#     lookup_wrapper_key monkeypatched to a temp dir.
+def t_attach_verify():
+    import io as _io
+    sys.path.insert(0, str(ROOT))
+    import caplift_setup as cs
+    fn = getattr(cs, "verify_attachment", None)
+    if fn is None:
+        raise AssertionError("verify_attachment() not implemented")
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        jinja = root / "tpl.jinja"
+        jinja.write_text("{#- t -#}\r\nhello\r\n", encoding="utf-8")
+        # --- pure checker: positive case after a real attach_template
+        out = cs.attach_template(root / "cfg", "local/wrap-1", jinja)
+        ok, detail = fn(out, jinja)
+        assert ok is True, f"positive read-back failed: {detail}"
+        assert "verified" in detail
+        # --- pure checker: field removed -> False
+        data = json.loads(Path(out).read_text(encoding="utf-8"))
+        data["load"]["fields"] = []
+        Path(out).write_text(json.dumps(data), encoding="utf-8")
+        ok, detail = fn(out, jinja)
+        assert ok is False and "found 0" in detail, detail
+        # --- pure checker: field present but content tampered -> False
+        cs.attach_template(root / "cfg", "local/wrap-1", jinja)
+        data = json.loads(Path(out).read_text(encoding="utf-8"))
+        data["load"]["fields"][0]["value"]["jinjaPromptTemplate"]["template"] = "clobbered"
+        Path(out).write_text(json.dumps(data), encoding="utf-8")
+        ok, detail = fn(out, jinja)
+        assert ok is False and "mismatch" in detail, detail
+        # --- pure checker: duplicate field -> False; corrupt JSON -> False
+        cs.attach_template(root / "cfg", "local/wrap-1", jinja)
+        data = json.loads(Path(out).read_text(encoding="utf-8"))
+        data["load"]["fields"].append(dict(data["load"]["fields"][0]))
+        Path(out).write_text(json.dumps(data), encoding="utf-8")
+        ok, detail = fn(out, jinja)
+        assert ok is False and "found 2" in detail, detail
+        Path(out).write_text("{not json", encoding="utf-8")
+        ok, detail = fn(out, jinja)
+        assert ok is False and "unreadable" in detail, detail
+        # --- end-to-end: do_attach happy path prints OK summary, returns True
+        real_lookup, real_cfg_root = cs.lookup_wrapper_key, cs.CFG_ROOT
+        cs.lookup_wrapper_key = lambda mk: "local/wrap-1"
+        cs.CFG_ROOT = root / "cfg"
+        try:
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                res = cs.do_attach("local/target", jinja)
+            assert res is True, "do_attach happy path returned False"
+            assert "[attach] OK" in buf.getvalue(), buf.getvalue()
+            assert "WARNING" not in buf.getvalue(), buf.getvalue()
+            # --- end-to-end: clobbered config -> WARNING + fallback, False
+            real_attach = cs.attach_template
+
+            def clobbering_attach(cfg_root, model_key, jp):
+                p = real_attach(cfg_root, model_key, jp)
+                d = json.loads(Path(p).read_text(encoding="utf-8"))
+                d["load"]["fields"] = []  # simulate LM Studio clobbering the field
+                Path(p).write_text(json.dumps(d), encoding="utf-8")
+                return p
+
+            cs.attach_template = clobbering_attach
+            try:
+                buf = _io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    res = cs.do_attach("local/target", jinja)
+            finally:
+                cs.attach_template = real_attach
+            assert res is False, "clobbered attach returned True"
+            txt = buf.getvalue()
+            assert "WARNING" in txt, txt
+            assert "manual fallback" in txt, txt
+            assert str(jinja) in txt, "WARNING lacks the jinja file path"
+            assert "[attach] OK" not in txt, "OK printed despite failed verification"
+        finally:
+            cs.lookup_wrapper_key = real_lookup
+            cs.CFG_ROOT = real_cfg_root
+    return ("verify_attachment: positive/0-field/duplicate/tampered/corrupt "
+            "all correct; do_attach prints OK only on verified read-back, "
+            "loud WARNING + manual-paste fallback on clobber")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -1646,6 +1735,7 @@ def main():
     check("readme-themes", t_readme_themes)
     check("theme-picker", t_theme_picker)
     check("list-filter", t_list_filter)
+    check("attach-verify", t_attach_verify)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

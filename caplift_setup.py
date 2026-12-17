@@ -324,11 +324,43 @@ def lookup_wrapper_key(model_key):
     return None
 
 
+def verify_attachment(cfg_path, jinja_path):
+    """Read the wrapper config back from disk and confirm the attach landed.
+
+    Returns (ok, detail). ok is True only when the file parses as JSON,
+    contains EXACTLY ONE 'llm.load.promptTemplate' field, and its template
+    matches the jinja source (LF-normalized). LM Studio owns this directory
+    and can rewrite configs, so a successful write call alone is not proof;
+    the read-back is.
+    """
+    try:
+        data = json.loads(Path(cfg_path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        return False, f"config unreadable/unparseable on read-back ({e})"
+    try:
+        fields = data.get("load", {}).get("fields", [])
+    except AttributeError:
+        return False, "config 'load.fields' missing/malformed on read-back"
+    pt = [f for f in fields if f.get("key") == "llm.load.promptTemplate"]
+    if len(pt) != 1:
+        return False, f"expected 1 promptTemplate field on read-back, found {len(pt)}"
+    try:
+        want = Path(jinja_path).read_text(encoding="utf-8").replace("\r\n", "\n")
+        got = pt[0].get("value", {}).get("jinjaPromptTemplate", {}).get("template", "")
+    except (OSError, AttributeError) as e:
+        return False, f"template comparison failed ({e})"
+    if got != want:
+        return False, "template content mismatch on read-back (file changed after write?)"
+    return True, "llm.load.promptTemplate verified on disk"
+
+
 def do_attach(model_key, jinja_path):
     """Attach jinja_path to the wrapper for model_key. Returns True on success.
 
     Never raises: on any failure prints a loud WARNING plus the manual-paste
     fallback and returns False, so an attach problem never fails the install.
+    After writing, the config is read back and the promptTemplate field is
+    confirmed present before reporting success (post-install verification).
     """
     wrapper_key = lookup_wrapper_key(model_key)
     if not wrapper_key:
@@ -337,12 +369,16 @@ def do_attach(model_key, jinja_path):
         return False
     try:
         out = attach_template(CFG_ROOT, wrapper_key, jinja_path)
-        print(f"[attach] template attached -> {out}")
-        return True
+        ok, detail = verify_attachment(out, jinja_path)
     except Exception as e:  # noqa: BLE001 - attach must never fail the install
-        print(f"[attach] WARNING: attach failed ({e})")
-        print(f"[attach]          manual fallback: paste {jinja_path} into the wrapper's Prompt Template")
-        return False
+        ok, detail = False, f"attach failed ({e})"
+        out = None
+    if ok:
+        print(f"[attach] OK: {detail} -> {out}")
+        return True
+    print(f"[attach] WARNING: {detail}")
+    print(f"[attach]          manual fallback: paste {jinja_path} into the wrapper's Prompt Template")
+    return False
 
 
 def run_attach(target_model_key, jdst, jurl, no_attach):

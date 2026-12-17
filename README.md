@@ -126,4 +126,10 @@ so nothing here goes stale.
 - If attachment fails for any reason the installer prints a loud WARNING and
   keeps going — use the manual-paste fallback above (the jinja file location is
   printed too).
+- **Post-install verification:** after writing, the installer reads the
+  wrapper's config back from disk and confirms the `llm.load.promptTemplate`
+  field is really there (LM Studio owns that directory and can rewrite
+  configs). You only see `[attach] OK: ... verified on disk` when the
+  read-back passed; anything else prints a loud WARNING with the
+  manual-paste steps.
 - CapLift by SegaraRai; background: LM Studio issue #1321.

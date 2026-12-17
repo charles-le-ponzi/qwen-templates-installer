@@ -622,12 +622,26 @@
         ]
       },
       "snapshot": null,
-      "verdict": null,
-      "scores": {},
-      "verified": [],
-      "not_verified": [],
+      "verdict": "KEEP",
+      "scores": {
+        "total": 100.0
+      },
+      "verified": [
+        "python .rsidd/evaluate.py: 32/32 PASS score 100 (new check attach-verify: verify_attachment positive/0-field/duplicate/tampered/corrupt-JSON all correct; do_attach prints '[attach] OK ... verified on disk' only on successful read-back; simulated LM Studio clobber -> loud WARNING + manual-paste fallback + jinja path, returns False)",
+        "python -m rsidd.cli eval .: SCORE 100.0/100 (theme_evaluator exit 0)",
+        "all 31 pre-existing checks still pass - no regressions (dry-run, attach-template, run-install, list-filter, theme-picker)"
+      ],
+      "not_verified": [
+        "real LM Studio end-to-end: the installer was never run against the live LM Studio install (evaluator contract: sandbox only); read-back verified against a sandboxed config written by the real attach_template code path"
+      ],
       "commit": null,
-      "started_at": "2026-12-17T05:42:49"
+      "started_at": "2026-12-17T05:42:49",
+      "evals": [
+        {
+          "at": "2026-12-17T14:33:32",
+          "total": 100.0
+        }
+      ]
     }
   ],
   "open_problems": [],
