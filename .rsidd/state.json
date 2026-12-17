@@ -728,12 +728,44 @@
         "planned_files": []
       },
       "snapshot": null,
+      "verdict": "KEEP",
+      "scores": {
+        "total": 100.0
+      },
+      "verified": [
+        "evaluator 35/35 score 100 (new check tui-verify-entry: menu mapping both modes, stdout captured no leaks, fixed/still-broken summary in-frame, rc propagated, scroll+indicators, stable height)",
+        "visual: real TUI frames rendered to PNG and inspected - action menu (install/verify/repair) and in-frame verify+repair results panel both correct"
+      ],
+      "not_verified": [
+        "no live end-to-end run against the real caplift registry from inside the TUI (registry has real wrappers; a repair run would write real configs - evaluator sandbox + fake-run_verify covers the path instead)"
+      ],
+      "commit": "b072cce",
+      "started_at": "2026-12-17T16:22:44",
+      "evals": [
+        {
+          "at": "2026-12-17T17:56:27",
+          "total": 100.0
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "job": "TUI action menu shows the tracked-wrapper count on the verify/repair entries (e.g. 'Verify wrappers (read-only) - 62 tracked'), read from the caplift registry at menu build; concept-check first",
+      "scope": [
+        "tui.py",
+        ".rsidd/evaluate.py",
+        "README.md"
+      ],
+      "intent": {
+        "planned_files": []
+      },
+      "snapshot": null,
       "verdict": null,
       "scores": {},
       "verified": [],
       "not_verified": [],
       "commit": null,
-      "started_at": "2026-12-17T16:22:44"
+      "started_at": "2026-12-17T18:06:52"
     }
   ],
   "open_problems": [],

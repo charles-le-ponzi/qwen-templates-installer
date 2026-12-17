@@ -20,18 +20,8 @@ Budget: 1000000 rounds / 1000000h | target score 100
 - R017 Add 12th theme rose-pine (full schema + masc — KEEP, score 28
 - R018 Deterministic evidence PNGs: evidence.py ren — KEEP, score 28
 - R019 Document the theme system in README.md (curr — KEEP, score 29
-
-## Round 020 — In-TUI theme picker: a themed screen (reusing the select/panel/help-overlay machinery) to browse and live-apply any of the 12 themes, persisting the choice; add an evaluator check for it
-- verdict: KEEP | score: 100
-- scope: tui.py, .rsidd/evaluate.py, .rsidd/eval.toml, README.md, preview.py, previews
-- verified: eval 30/30 green incl. new theme-picker check: live-apply on arrow move, Enter/number apply+save_theme persistence, q/Esc revert w/o save, help overlay, select() 't' hook in BOTH arrow+number modes ('t' never invalid-choice), <=100 cols width cap
-- NOT verified: live-terminal visual QA of the picker (headless harness + frame capture only; picker never seen in a real terminal)
-
-## Round 021 — Search/filter for long lists: '/' (or a letter key) starts an inline filter on select() lists with >= 12 items - live-narrows the 10-row viewport to matching entries, Esc clears the filter, Enter selects the highlighted match; add an evaluator check
-- verdict: KEEP | score: 100
-- scope: tui.py, .rsidd/evaluate.py, .rsidd/eval.toml, README.md, preview.py, previews
-- verified: python .rsidd/evaluate.py: 31/31 PASS, score 100 (new check list-filter: '/' filter narrows 30-item list live, Enter picks highlighted match, up/down within matches, Esc clears, q types not cancels, backspace deletes, short lists ignore '/', help documents '/'); python -m rsidd.cli eval .: SCORE 100.0/100 (theme_evaluator exit 0); All 30 pre-existing checks still pass - no regressions (scroll-viewport, help-overlay, theme-picker, previews-fresh, panel-height-stable); Real select() code path driven headless: captured frame shows '/ item-' prompt, narrowed viewport with indicators, 'filtering' status bar; <=100 cols
-- NOT verified: No graphical terminal screenshot: background terminal has no stdin/pty on this backend, so interactive key-presses into a real console could not be driven; verification drove the real select() code path headless (evaluator list-filter harness) and inspected captured real frames; Filtering not exercised against a live caplift/LM Studio model list end-to-end (no real model input available here); the feature is list-agnostic and covered by the 30-item harness
+- R020 In-TUI theme picker: a themed screen (reusin — KEEP, score 100
+- R021 Search/filter for long lists: '/' (or a lett — KEEP, score 100
 
 ## Round 022 — Post-install verification: after run_install, read the wrapper's LM Studio config back and confirm the llm.load.promptTemplate field is attached; print a clear summary (attached OK, or loud WARNING with the manual-paste fallback steps) - concept-check first
 - verdict: KEEP | score: 100
@@ -50,4 +40,14 @@ Budget: 1000000 rounds / 1000000h | target score 100
 - scope: caplift_setup.py, .rsidd/evaluate.py, README.md
 - verified: python .rsidd/evaluate.py: 34/34 PASS score 100 (new check verify-fix: run_verify(fix) 2 fixed/0 still broken exit 0, all configs verify on disk, per-run download cache 1 dl/family, unrelated fields preserved, offline -> 0 fixed/1 still broken exit 1, --fix in --help and implies --verify); python -m rsidd.cli eval .: SCORE 100.0/100 (theme_evaluator exit 0); all 33 pre-existing checks still pass; real-env smoke: python caplift_setup.py --verify --fix on 62 real wrappers -> 57 broken, 57 fixed, 0 still broken, 62/62 verified after repair, exit 0
 - NOT verified: no TUI entry point for --fix (CLI only this round); repair verified at write-time read-back only - LM Studio can still clobber configs later (inherent, re-run --verify --fix anytime); real LM Studio restart cycle not driven end-to-end (sandbox contract)
+
+## Round 025 — TUI entry point for verify/repair: expose --verify and --verify --fix from the TUI (menu action that runs the verify pass and, with repair, shows the fixed/still-broken summary in-frame); add an evaluator check - concept-check first
+- verdict: KEEP | score: 100
+- scope: tui.py, caplift_setup.py, .rsidd/evaluate.py, README.md
+- verified: evaluator 35/35 score 100 (new check tui-verify-entry: menu mapping both modes, stdout captured no leaks, fixed/still-broken summary in-frame, rc propagated, scroll+indicators, stable height); visual: real TUI frames rendered to PNG and inspected - action menu (install/verify/repair) and in-frame verify+repair results panel both correct
+- NOT verified: no live end-to-end run against the real caplift registry from inside the TUI (registry has real wrappers; a repair run would write real configs - evaluator sandbox + fake-run_verify covers the path instead)
+
+## Round 026 — TUI action menu shows the tracked-wrapper count on the verify/repair entries (e.g. 'Verify wrappers (read-only) - 62 tracked'), read from the caplift registry at menu build; concept-check first
+- verdict: pending | score: -
+- scope: tui.py, .rsidd/evaluate.py, README.md
 
