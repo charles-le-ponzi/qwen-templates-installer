@@ -1928,6 +1928,155 @@ def t_verify_fix():
             "--help and implies --verify")
 
 
+# 35. Feature: TUI entry point for verify/repair (round 025). The TUI front
+#     door exposes the CLI --verify / --verify --fix passes as menu actions:
+#     action_menu() offers install/verify/repair; verify_action() runs
+#     cs.run_verify(fix=...) with stdout CAPTURED (nothing streams to the
+#     main buffer) and renders the captured lines in-frame via
+#     results_screen() -- the fixed/still-broken summary must land inside the
+#     panel borders; rc propagates. Harness mirrors t_help_overlay: fake
+#     out/clear/read_key/input; clear() delimits frames.
+def t_tui_verify_entry():
+    import io as _io
+    sys.path.insert(0, str(ROOT))
+    import themes as T
+    import tui
+    import caplift_setup as cs
+    for name in ("action_menu", "results_screen", "verify_action"):
+        if getattr(tui, name, None) is None:
+            raise AssertionError(f"tui.{name}() not implemented")
+    tui.init_theme("sakura", no_color=True)  # deterministic plain mode
+    orig_out, orig_clear = tui.out, tui.clear
+    frames, cur, all_lines = [], [], []
+
+    def flush():
+        if cur:
+            frames.append(list(cur))
+            all_lines.extend(cur)
+            cur.clear()
+
+    def fake_out(line=""):
+        cur.append(line)
+
+    def fake_clear():
+        flush()
+
+    def assert_panel_body(frame, needle, label):
+        hits = [ln for ln in frame if needle in ln]
+        assert hits, f"{label}: {needle!r} never rendered"
+        assert any("\u2502" in ln for ln in hits), \
+            f"{label}: {needle!r} not inside panel body lines"
+
+    setattr(tui, "out", fake_out)
+    setattr(tui, "clear", fake_clear)
+    real_rv = cs.run_verify
+    try:
+        # --- A: action_menu maps picks to keys; cancel -> None. Driven via
+        #     read_key/input on the real select().
+        keys = iter(["down", "down", "enter", "q"])
+        setattr(tui, "read_key", lambda: next(keys))
+        assert tui.action_menu(arrows=True) == "fix", "A: arrow menu did not map to 'fix'"
+        keys = iter(["down", "enter"])
+        setattr(tui, "read_key", lambda: next(keys))
+        assert tui.action_menu(arrows=True) == "verify", "A: arrow menu did not map to 'verify'"
+        inputs = iter(["1"])
+        setattr(tui, "input", lambda prompt="": next(inputs))
+        assert tui.action_menu(arrows=False) == "install", "A: number menu did not map to 'install'"
+        inputs = iter(["q"])
+        setattr(tui, "input", lambda prompt="": next(inputs))
+        assert tui.action_menu(arrows=False) is None, "A: number menu q did not cancel"
+        # --- B: verify_action captures stdout; summary lands IN-FRAME
+        frames.clear()
+        cur.clear()  # drop A's leftover frame lines
+        rv_calls = []
+
+        def fake_rv(fix=False):
+            rv_calls.append(fix)
+            print("[verify] checking 6 wrapped model(s)")
+            for i in range(4):
+                print(f"[verify] WARNING: local/bad-{i}: mismatch")
+            print("[verify] 2/6 wrapper(s) verified after repair")
+            print("[fix] summary: 3 fixed, 1 still broken")
+            return 1
+
+        cs.run_verify = fake_rv
+        # Capture whatever verify_action leaks to the main buffer: the pass's
+        # own output must go into the frame viewer, nowhere else.
+        import contextlib
+        leak = _io.StringIO()
+        keys = iter(["q"])
+        setattr(tui, "read_key", lambda: next(keys))
+        with contextlib.redirect_stdout(leak):
+            rc = tui.verify_action(arrows=True, fix=True)
+        cs.run_verify = real_rv
+        assert rc == 1, f"B: rc {rc} not propagated"
+        assert rv_calls == [True], f"B: run_verify called with {rv_calls}"
+        flush()
+        assert leak.getvalue() == "", \
+            f"B: verify output leaked to the main buffer: {leak.getvalue()[:200]!r}"
+        assert frames, "B: no frame drawn"
+        f0 = frames[0]
+        assert_panel_body(f0, "[fix] summary: 3 fixed, 1 still broken", "B")
+        assert any("Verify results + repair" in ln for ln in f0), \
+            "B: panel title lacks the repair marker"
+        # --- C: scrolling: down moves the window; indicators present; q closes
+        frames.clear()
+        lines = ["line-%02d" % i for i in range(30)]
+        keys = iter(["down", "down", "down", "q"])
+        setattr(tui, "read_key", lambda: next(keys))
+        tui.results_screen("T", lines, arrows=True)
+        flush()
+        assert len(frames) == 4, f"C: expected 4 frames, got {len(frames)}"
+        assert any("line-00" in ln for ln in frames[0]), "C: first window wrong"
+        assert any("line-03" in ln for ln in frames[3]), \
+            f"C: window did not follow down-scroll: {frames[3][:3]}"
+        ups = [ln for ln in frames[3] if "\u25b2" in ln]
+        downs = [ln for ln in frames[3] if "\u25bc" in ln]
+        assert len(ups) == 1 and len(downs) == 1, "C: missing scroll indicators"
+        # short block: no indicators, q closes on frame 1
+        frames.clear()
+        keys = iter(["q"])
+        setattr(tui, "read_key", lambda: next(keys))
+        tui.results_screen("T", ["only line"], arrows=True)
+        flush()
+        assert len(frames) == 1 and not any("\u25b2" in ln for ln in frames[0]), \
+            "C: short block shows indicators"
+        # --- D: number mode: invalid input -> inline error, then q closes
+        frames.clear()
+        inputs = iter(["zzz", "q"])
+        setattr(tui, "input", lambda prompt="": next(inputs))
+        tui.results_screen("T", ["x"], arrows=False)
+        flush()
+        assert len(frames) == 2, f"D: expected 2 frames, got {len(frames)}"
+        assert len(frames[0]) == len(frames[1]), \
+            "D: panel height changed on invalid input"
+        assert_panel_body(frames[1], "invalid choice", "D")
+        # --- E: _run wires the menu in (source check) + rc propagation path
+        import inspect
+        src = inspect.getsource(tui._run)
+        assert "action_menu(" in src and "verify_action(" in src, \
+            "E: _run() does not wire the action menu"
+        # --- width cap: every drawn line (all frames, all modes) <= 100 cols
+        flush()
+        for ln in all_lines:
+            if T.visible_width(ln) > 100:
+                raise AssertionError(f"frame line > 100 cols: {ln[:60]!r}")
+    finally:
+        setattr(tui, "out", orig_out)
+        setattr(tui, "clear", orig_clear)
+        cs.run_verify = real_rv
+        tui.HELP_OPEN = False
+        for attr in ("input", "read_key"):
+            try:
+                delattr(tui, attr)
+            except AttributeError:
+                pass
+    return ("action_menu: install/verify/fix + cancel in both modes; "
+            "verify_action: stdout captured (no strays), fixed/still-broken "
+            "summary in-frame, rc propagated; results_screen: scroll + "
+            "indicators + stable height; <=100 cols")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -1970,6 +2119,7 @@ def main():
     check("attach-verify", t_attach_verify)
     check("verify-only", t_verify_only)
     check("verify-fix", t_verify_fix)
+    check("tui-verify-entry", t_tui_verify_entry)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

@@ -27,6 +27,10 @@ python tui.py
 or double-click `install-caplift.bat` and add `--tui` (or just run the .bat —
 it drops you into the same menus). The TUI walks you through:
 
+0. **Action** — install, **verify** wrappers (read-only config read-back,
+   same as `--verify`), or **verify + repair** (re-attaches the template to
+   every wrapper that fails verification, then shows the fixed / still-broken
+   summary in-frame — same as `--verify --fix`)
 1. **Family** — Qwen 3.5/3.8 or Qwen 4 (arrow keys + Enter, or type the number)
 2. **Model** — live list of your installed GGUFs for that family, including
    already-wrapped ones (marked `[wrapped]`; picking one re-attaches the

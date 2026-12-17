@@ -5,6 +5,9 @@ Stdlib only (no pip installs). Arrow-key navigation on Windows via msvcrt;
 number-input fallback everywhere else (and with --no-arrows).
 
 Flow:
+  0. Pick an action: install, verify wrappers (read-only), or verify +
+     repair (round 025 -- the CLI's --verify / --verify --fix passes as
+     menu actions; results render in-frame).
   1. Pick a template family (Qwen 3.5/3.8 or Qwen 4).
   2. Pick a model from the live caplift list for that family
      (unwrapped models + already-wrapped ones, marked).
@@ -652,6 +655,100 @@ def theme_picker(arrows):
                           f"type 1-{len(names)}, or q to cancel")
 
 
+# --- verify / repair entry point (round 025) --------------------------------
+# The TUI front door (install-caplift.bat launches tui.py directly) exposes
+# the CLI --verify / --verify --fix passes as menu actions. The pass runs
+# in-process with stdout captured (contextlib.redirect_stdout), then the
+# captured lines are shown in-frame by results_screen() -- the fixed/
+# still-broken summary lands inside the panel, never below the frame.
+
+def results_screen(title, lines, arrows):
+    """Read-only scroll viewer for captured verify output (round 025).
+
+    Same viewport contract as select(): a window of MAX_LIST_ROWS lines plus
+    '▲ N above' / '▼ M below' indicators while the block overflows, one
+    error slot so the body height stays constant. Arrow mode: up/down scroll
+    one line, Enter/Space page down, q/Esc close. Number mode: Enter/n next
+    page, p previous page, q/empty close. Never raises."""
+    global LAST_ERROR
+    LAST_ERROR = None
+    cap = MAX_LIST_ROWS
+    if not lines:
+        lines = ["(no output)"]
+    idx = 0
+    max_idx = max(0, len(lines) - cap)
+    while True:
+        clear()
+        for ln in header_lines():
+            out(ln)
+        out()
+        window = lines[idx:idx + cap]
+        body = [T.clip(RENDERER.role("text", "  " + ln), WIDTH - 4)
+                for ln in window]
+        body += [""] * (cap - len(body))
+        if len(lines) > cap:
+            body = ([RENDERER.role("muted", "  \u25b2 %d above" % idx)]
+                    + body
+                    + [RENDERER.role("muted", "  \u25bc %d below"
+                                     % (len(lines) - idx - cap))])
+        body = body + error_lines()
+        for ln in T.panel(title, body, THEME, WIDTH, RENDERER):
+            out(ln)
+        if arrows:
+            out(status("up/down scroll", "Enter page - q close"))
+            key = read_key()
+            if key in ("up", "k"):
+                idx = max(0, idx - 1)
+            elif key in ("down", "j"):
+                idx = min(max_idx, idx + 1)
+            elif key in ("enter", "space"):
+                idx = min(max_idx, idx + cap)
+            elif key in ("q", "esc"):
+                return
+        else:
+            out(status("number mode", "Enter/n next - p prev - q close"))
+            try:
+                choice = input("Enter/n page, p prev, q close: ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                return
+            if choice in ("", "n", "enter"):
+                idx = min(max_idx, idx + cap)
+            elif choice == "p":
+                idx = max(0, idx - cap)
+            elif choice == "q":
+                return
+            else:
+                LAST_ERROR = (f"invalid choice: {choice!r} - "
+                              f"Enter/n page, p prev, q close")
+
+
+def verify_action(arrows, fix):
+    """Run the verify pass and show its output in-frame. Returns the rc.
+
+    fix=False -> read-only verify pass; fix=True -> repair pass (re-attach
+    failed wrappers). The pass's stdout is captured into the frame viewer;
+    nothing streams to the main buffer."""
+    import contextlib
+    import io as _io
+    buf = _io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = cs.run_verify(fix=fix)
+    lines = buf.getvalue().splitlines()
+    results_screen("Verify results" + (" + repair" if fix else ""),
+                   lines, arrows)
+    return rc
+
+
+def action_menu(arrows):
+    """Top-level TUI menu (round 025). Returns 'install' | 'verify' | 'fix',
+    or None if cancelled."""
+    items = [{"key": "install", "label": "Install template (wrap GGUF + attach)"},
+             {"key": "verify", "label": "Verify wrappers (read-only)"},
+             {"key": "fix", "label": "Verify + repair wrappers (re-attach failed)"}]
+    pick = select("What now?", items, lambda a, sel: a["label"], arrows)
+    return pick["key"] if pick else None
+
+
 # --- options screen ---------------------------------------------------------
 
 def options_screen(opt_items, arrows):
@@ -779,6 +876,15 @@ def _run(arrows):
     if not arrows:
         out(RENDERER.role("muted", "(number-input mode: --no-arrows or non-interactive stdin)"))
     out()
+
+    # Step 0 (round 025): install vs verify vs repair -- the CLI's
+    # --verify / --verify --fix passes as TUI menu actions.
+    action = action_menu(arrows)
+    if action is None:
+        return 0, ["cancelled."]
+    if action in ("verify", "fix"):
+        rc = verify_action(arrows, fix=(action == "fix"))
+        return rc, [f"Done (exit code {rc})."]
 
     # Step 1: family
     fam_items = [dict(cs.FAMILIES[k], _key=k) for k in cs.FAMILIES]
