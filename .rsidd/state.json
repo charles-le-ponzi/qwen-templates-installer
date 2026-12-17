@@ -659,12 +659,81 @@
         ]
       },
       "snapshot": null,
+      "verdict": "KEEP",
+      "scores": {
+        "total": 100.0
+      },
+      "verified": [
+        "python .rsidd/evaluate.py: 33/33 PASS score 100 (new check verify-only: run_verify OK/tampered/missing/offline/corrupt-registry all correct; config byte-identical after every run = read-only guarantee; --verify in --help)",
+        "python -m rsidd.cli eval .: SCORE 100.0/100 (theme_evaluator exit 0); all 32 pre-existing checks still pass",
+        "real-env smoke: python caplift_setup.py --verify checked 62 real wrappers (5 OK incl. qwen4-35b-a3b, 57 WARNING w/ manual-paste steps + cached jinja path), exit 1, zero config writes; diff purely additive +282 lines across the 3 in-scope files"
+      ],
+      "not_verified": [
+        "no TUI entry point for --verify (CLI only this round); offline-degrade path exercised only via sandboxed evaluator (no real network outage simulated)"
+      ],
+      "commit": "76a27b9",
+      "started_at": "2026-12-17T14:35:56",
+      "evals": [
+        {
+          "at": "2026-12-17T15:20:45",
+          "total": 100.0
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "job": "Verify repair mode: --verify --fix re-attaches the template (idempotent attach_template) to every wrapper that failed verification, then re-verifies; prints a fixed/still-broken summary - concept-check first (evidence: round-023 real run found 57/62 wrappers unattached or stale)",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py",
+        "README.md"
+      ],
+      "intent": {
+        "planned_files": [
+          "caplift_setup.py",
+          ".rsidd/evaluate.py",
+          "README.md"
+        ]
+      },
+      "snapshot": null,
+      "verdict": "KEEP",
+      "scores": {
+        "total": 100.0
+      },
+      "verified": [
+        "python .rsidd/evaluate.py: 34/34 PASS score 100 (new check verify-fix: run_verify(fix) 2 fixed/0 still broken exit 0, all configs verify on disk, per-run download cache 1 dl/family, unrelated fields preserved, offline -> 0 fixed/1 still broken exit 1, --fix in --help and implies --verify); python -m rsidd.cli eval .: SCORE 100.0/100 (theme_evaluator exit 0); all 33 pre-existing checks still pass; real-env smoke: python caplift_setup.py --verify --fix on 62 real wrappers -> 57 broken, 57 fixed, 0 still broken, 62/62 verified after repair, exit 0"
+      ],
+      "not_verified": [
+        "no TUI entry point for --fix (CLI only this round); repair verified at write-time read-back only - LM Studio can still clobber configs later (inherent, re-run --verify --fix anytime); real LM Studio restart cycle not driven end-to-end (sandbox contract)"
+      ],
+      "commit": "0b12f93",
+      "started_at": "2026-12-17T15:26:12",
+      "evals": [
+        {
+          "at": "2026-12-17T16:17:15",
+          "total": 100.0
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "job": "TUI entry point for verify/repair: expose --verify and --verify --fix from the TUI (menu action that runs the verify pass and, with repair, shows the fixed/still-broken summary in-frame); add an evaluator check - concept-check first",
+      "scope": [
+        "tui.py",
+        "caplift_setup.py",
+        ".rsidd/evaluate.py",
+        "README.md"
+      ],
+      "intent": {
+        "planned_files": []
+      },
+      "snapshot": null,
       "verdict": null,
       "scores": {},
       "verified": [],
       "not_verified": [],
       "commit": null,
-      "started_at": "2026-12-17T14:35:56"
+      "started_at": "2026-12-17T16:22:44"
     }
   ],
   "open_problems": [],

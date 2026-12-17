@@ -19,12 +19,7 @@ Budget: 1000000 rounds / 1000000h | target score 100
 - R016 polish/previews: preview freshness - add the — KEEP, score 100
 - R017 Add 12th theme rose-pine (full schema + masc — KEEP, score 28
 - R018 Deterministic evidence PNGs: evidence.py ren — KEEP, score 28
-
-## Round 019 — Document the theme system in README.md (currently zero theme mentions: --theme/TUI_THEME/--list-themes/persistence/--no-color) + evaluator check readme-themes
-- verdict: KEEP | score: 29
-- scope: README.md, .rsidd/evaluate.py
-- verified: evaluator 29/29 at gate; readme-themes negative probe: stripped --list-themes mention -> AssertionError naming the token, restored -> green; README hunk purely additive (section between Usage and Safety, no reflow); theme facts grounded in source (12 themes, DEFAULT_THEME sakura, persistence path per tui._config_path)
-- NOT verified: live-TTY interactive theme switching (headless harness only)
+- R019 Document the theme system in README.md (curr — KEEP, score 29
 
 ## Round 020 — In-TUI theme picker: a themed screen (reusing the select/panel/help-overlay machinery) to browse and live-apply any of the 12 themes, persisting the choice; add an evaluator check for it
 - verdict: KEEP | score: 100
@@ -45,6 +40,14 @@ Budget: 1000000 rounds / 1000000h | target score 100
 - NOT verified: real LM Studio end-to-end: the installer was never run against the live LM Studio install (evaluator contract: sandbox only); read-back verified against a sandboxed config written by the real attach_template code path
 
 ## Round 023 — Verify-only mode: --verify flag checks an existing wrapper's config read-back (llm.load.promptTemplate attached + matches a re-downloaded jinja) without installing/wrapping; prints OK or WARNING with manual-paste steps; add evaluator check - concept-check first
-- verdict: pending | score: -
+- verdict: KEEP | score: 100
 - scope: caplift_setup.py, .rsidd/evaluate.py, README.md
+- verified: python .rsidd/evaluate.py: 33/33 PASS score 100 (new check verify-only: run_verify OK/tampered/missing/offline/corrupt-registry all correct; config byte-identical after every run = read-only guarantee; --verify in --help); python -m rsidd.cli eval .: SCORE 100.0/100 (theme_evaluator exit 0); all 32 pre-existing checks still pass; real-env smoke: python caplift_setup.py --verify checked 62 real wrappers (5 OK incl. qwen4-35b-a3b, 57 WARNING w/ manual-paste steps + cached jinja path), exit 1, zero config writes; diff purely additive +282 lines across the 3 in-scope files
+- NOT verified: no TUI entry point for --verify (CLI only this round); offline-degrade path exercised only via sandboxed evaluator (no real network outage simulated)
+
+## Round 024 — Verify repair mode: --verify --fix re-attaches the template (idempotent attach_template) to every wrapper that failed verification, then re-verifies; prints a fixed/still-broken summary - concept-check first (evidence: round-023 real run found 57/62 wrappers unattached or stale)
+- verdict: KEEP | score: 100
+- scope: caplift_setup.py, .rsidd/evaluate.py, README.md
+- verified: python .rsidd/evaluate.py: 34/34 PASS score 100 (new check verify-fix: run_verify(fix) 2 fixed/0 still broken exit 0, all configs verify on disk, per-run download cache 1 dl/family, unrelated fields preserved, offline -> 0 fixed/1 still broken exit 1, --fix in --help and implies --verify); python -m rsidd.cli eval .: SCORE 100.0/100 (theme_evaluator exit 0); all 33 pre-existing checks still pass; real-env smoke: python caplift_setup.py --verify --fix on 62 real wrappers -> 57 broken, 57 fixed, 0 still broken, 62/62 verified after repair, exit 0
+- NOT verified: no TUI entry point for --fix (CLI only this round); repair verified at write-time read-back only - LM Studio can still clobber configs later (inherent, re-run --verify --fix anytime); real LM Studio restart cycle not driven end-to-end (sandbox contract)
 
