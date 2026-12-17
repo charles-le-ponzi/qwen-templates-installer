@@ -562,6 +562,72 @@
           "total": 100.0
         }
       ]
+    },
+    {
+      "id": 21,
+      "job": "Search/filter for long lists: '/' (or a letter key) starts an inline filter on select() lists with >= 12 items - live-narrows the 10-row viewport to matching entries, Esc clears the filter, Enter selects the highlighted match; add an evaluator check",
+      "scope": [
+        "tui.py",
+        ".rsidd/evaluate.py",
+        ".rsidd/eval.toml",
+        "README.md",
+        "preview.py",
+        "previews"
+      ],
+      "intent": {
+        "planned_files": [
+          "tui.py",
+          ".rsidd/evaluate.py",
+          "README.md"
+        ]
+      },
+      "snapshot": null,
+      "verdict": "KEEP",
+      "scores": {
+        "total": 100.0
+      },
+      "verified": [
+        "python .rsidd/evaluate.py: 31/31 PASS, score 100 (new check list-filter: '/' filter narrows 30-item list live, Enter picks highlighted match, up/down within matches, Esc clears, q types not cancels, backspace deletes, short lists ignore '/', help documents '/')",
+        "python -m rsidd.cli eval .: SCORE 100.0/100 (theme_evaluator exit 0)",
+        "All 30 pre-existing checks still pass - no regressions (scroll-viewport, help-overlay, theme-picker, previews-fresh, panel-height-stable)",
+        "Real select() code path driven headless: captured frame shows '/ item-' prompt, narrowed viewport with indicators, 'filtering' status bar; <=100 cols"
+      ],
+      "not_verified": [
+        "No graphical terminal screenshot: background terminal has no stdin/pty on this backend, so interactive key-presses into a real console could not be driven; verification drove the real select() code path headless (evaluator list-filter harness) and inspected captured real frames",
+        "Filtering not exercised against a live caplift/LM Studio model list end-to-end (no real model input available here); the feature is list-agnostic and covered by the 30-item harness"
+      ],
+      "commit": "52852bd",
+      "started_at": "2026-12-17T04:55:21",
+      "evals": [
+        {
+          "at": "2026-12-17T05:41:55",
+          "total": 100.0
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "job": "Post-install verification: after run_install, read the wrapper's LM Studio config back and confirm the llm.load.promptTemplate field is attached; print a clear summary (attached OK, or loud WARNING with the manual-paste fallback steps) - concept-check first",
+      "scope": [
+        "caplift_setup.py",
+        "tui.py",
+        ".rsidd/evaluate.py",
+        "README.md"
+      ],
+      "intent": {
+        "planned_files": [
+          "caplift_setup.py",
+          ".rsidd/evaluate.py",
+          "README.md"
+        ]
+      },
+      "snapshot": null,
+      "verdict": null,
+      "scores": {},
+      "verified": [],
+      "not_verified": [],
+      "commit": null,
+      "started_at": "2026-12-17T05:42:49"
     }
   ],
   "open_problems": [],
