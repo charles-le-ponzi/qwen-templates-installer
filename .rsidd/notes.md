@@ -22,12 +22,7 @@ Budget: 1000000 rounds / 1000000h | target score 100
 - R019 Document the theme system in README.md (curr — KEEP, score 29
 - R020 In-TUI theme picker: a themed screen (reusin — KEEP, score 100
 - R021 Search/filter for long lists: '/' (or a lett — KEEP, score 100
-
-## Round 022 — Post-install verification: after run_install, read the wrapper's LM Studio config back and confirm the llm.load.promptTemplate field is attached; print a clear summary (attached OK, or loud WARNING with the manual-paste fallback steps) - concept-check first
-- verdict: KEEP | score: 100
-- scope: caplift_setup.py, tui.py, .rsidd/evaluate.py, README.md
-- verified: python .rsidd/evaluate.py: 32/32 PASS score 100 (new check attach-verify: verify_attachment positive/0-field/duplicate/tampered/corrupt-JSON all correct; do_attach prints '[attach] OK ... verified on disk' only on successful read-back; simulated LM Studio clobber -> loud WARNING + manual-paste fallback + jinja path, returns False); python -m rsidd.cli eval .: SCORE 100.0/100 (theme_evaluator exit 0); all 31 pre-existing checks still pass - no regressions (dry-run, attach-template, run-install, list-filter, theme-picker)
-- NOT verified: real LM Studio end-to-end: the installer was never run against the live LM Studio install (evaluator contract: sandbox only); read-back verified against a sandboxed config written by the real attach_template code path
+- R022 Post-install verification: after run_install — KEEP, score 100
 
 ## Round 023 — Verify-only mode: --verify flag checks an existing wrapper's config read-back (llm.load.promptTemplate attached + matches a re-downloaded jinja) without installing/wrapping; prints OK or WARNING with manual-paste steps; add evaluator check - concept-check first
 - verdict: KEEP | score: 100
@@ -48,6 +43,12 @@ Budget: 1000000 rounds / 1000000h | target score 100
 - NOT verified: no live end-to-end run against the real caplift registry from inside the TUI (registry has real wrappers; a repair run would write real configs - evaluator sandbox + fake-run_verify covers the path instead)
 
 ## Round 026 — TUI action menu shows the tracked-wrapper count on the verify/repair entries (e.g. 'Verify wrappers (read-only) - 62 tracked'), read from the caplift registry at menu build; concept-check first
-- verdict: pending | score: -
+- verdict: KEEP | score: 100
 - scope: tui.py, .rsidd/evaluate.py, README.md
+- verified: python .rsidd/evaluate.py: 36/36 PASS score 100 (new check tui-tracked-count: tracked_count 62/None/0/None for populated/missing/empty/corrupt registry; menu shows ' - 62 tracked' on verify+repair only, ' - no wrappers tracked' at zero, no suffix on missing/corrupt; install entry untouched; <=100 cols); negative probe proven: stashing the tui.py change makes the check FAIL (35/36, SCORE 97); python -m rsidd.cli eval .: SCORE 100.0/100 exit 0; all 35 pre-existing checks still pass (no regressions); round_guard check vs rounds/030 snapshot: ratio 1.020 KEEP, test-cmd PASSED; visual QA: real action_menu frames rendered to PNG headlessly (evaluator harness style, truecolor tier) and inspected - 62-tracked shows ' - 62 tracked' on both verify/repair entries (install untouched), zero-tracked shows ' - no wrappers tracked', missing-registry shows no suffix; all frames 100x22 cells, no artifacts/tofu
+- NOT verified: no live end-to-end run of the menu against the real LM Studio caplift registry from a real TTY (registry read verified against a temp sandbox file in the evaluator; the real registry was read read-only for the concept check: 62 wrappers); interactive arrow-key rendering on a real terminal (headless fake-key harness only)
+
+## Round 027 — install progress indicator in the TUI: run_install currently streams raw caplift output mid-frame; show step-by-step progress (pack download / wrap / attach / verify) in-frame instead, concept-check first
+- verdict: pending | score: -
+- scope: tui.py,  .rsidd/evaluate.py,  README.md
 
