@@ -54,6 +54,7 @@ main buffer.
 """
 import argparse
 import atexit
+import json
 import os
 import sys
 
@@ -739,12 +740,54 @@ def verify_action(arrows, fix):
     return rc
 
 
+def tracked_count():
+    """Number of wrappers tracked in the caplift registry (round 026).
+
+    Reads the registry at <LMS_DIR>/hub/models/.lmstudio-caplift.json
+    (cs.CAPLIFT_REGISTRY) and returns len(wrappedModels). Returns None when
+    the registry is missing/unreadable/malformed -- the action menu then
+    renders the verify/repair entries WITHOUT a count suffix (graceful
+    degrade: the TUI never crashes or hangs on a missing registry).
+    A registry that parses but tracks nothing returns 0 (the menu shows
+    'no wrappers tracked'). Never raises."""
+    try:
+        data = json.loads(cs.CAPLIFT_REGISTRY.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    try:
+        entries = data.get("wrappedModels")
+    except AttributeError:
+        return None
+    if not isinstance(entries, list):
+        return None
+    return len(entries)
+
+
+def _count_suffix(n):
+    """Label suffix for the tracked-wrapper count. n None -> '' (registry
+    missing/unreadable), 0 -> ' - no wrappers tracked', else ' - N tracked'."""
+    if n is None:
+        return ""
+    if n == 0:
+        return " - no wrappers tracked"
+    return " - %d tracked" % n
+
+
 def action_menu(arrows):
     """Top-level TUI menu (round 025). Returns 'install' | 'verify' | 'fix',
-    or None if cancelled."""
+    or None if cancelled.
+
+    Round 026: the verify/repair entries carry the tracked-wrapper count
+    read from the caplift registry at menu build (e.g. 'Verify wrappers
+    (read-only) - 62 tracked'), so the user sees at a glance whether
+    verify/repair is worth running. Registry missing/unreadable -> no
+    suffix (labels render exactly as before); registry empty ->
+    ' - no wrappers tracked'."""
+    n = tracked_count()
+    sfx = _count_suffix(n)
     items = [{"key": "install", "label": "Install template (wrap GGUF + attach)"},
-             {"key": "verify", "label": "Verify wrappers (read-only)"},
-             {"key": "fix", "label": "Verify + repair wrappers (re-attach failed)"}]
+             {"key": "verify", "label": "Verify wrappers (read-only)" + sfx},
+             {"key": "fix", "label": "Verify + repair wrappers (re-attach failed)" + sfx}]
     pick = select("What now?", items, lambda a, sel: a["label"], arrows)
     return pick["key"] if pick else None
 

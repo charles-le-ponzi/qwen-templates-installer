@@ -2077,6 +2077,131 @@ def t_tui_verify_entry():
             "indicators + stable height; <=100 cols")
 
 
+# 36. Feature: tracked-wrapper count on the action menu (round 026). The
+#     verify/repair entries carry ' - N tracked' read from the caplift
+#     registry at menu build; missing/unreadable/corrupt registry -> no
+#     suffix (graceful degrade, labels exactly as before); empty registry ->
+#     ' - no wrappers tracked'. Harness mirrors t_tui_verify_entry: fake
+#     out/clear/read_key; clear() delimits frames; cs.CAPLIFT_REGISTRY is
+#     redirected at temp files so the real registry is never touched.
+def t_tui_tracked_count():
+    sys.path.insert(0, str(ROOT))
+    import themes as T
+    import tui
+    import caplift_setup as cs
+    for name in ("tracked_count", "action_menu"):
+        if getattr(tui, name, None) is None:
+            raise AssertionError(f"tui.{name}() not implemented")
+    tui.init_theme("sakura", no_color=True)  # deterministic plain mode
+    orig_out, orig_clear = tui.out, tui.clear
+    orig_reg = cs.CAPLIFT_REGISTRY
+    frames, cur, all_lines = [], [], []
+
+    def flush():
+        if cur:
+            frames.append(list(cur))
+            all_lines.extend(cur)
+            cur.clear()
+
+    def fake_out(line=""):
+        cur.append(line)
+
+    def fake_clear():
+        flush()
+
+    def assert_body(frame, needle, label):
+        hits = [ln for ln in frame if needle in ln]
+        assert hits, f"{label}: {needle!r} never rendered"
+        assert any("\u2502" in ln for ln in hits), \
+            f"{label}: {needle!r} not inside panel body lines"
+
+    def drive_menu():
+        """Run the REAL action_menu() (arrow mode, q cancels); return frame."""
+        frames.clear()
+        cur.clear()
+        keys = iter(["q"])
+        setattr(tui, "read_key", lambda: next(keys))
+        assert tui.action_menu(arrows=True) is None, "menu did not cancel"
+        flush()
+        assert frames, "no frame drawn"
+        return frames[0]
+
+    def write_reg(text):
+        fh = tempfile.NamedTemporaryFile(
+            "w", suffix=".json", delete=False, encoding="utf-8")
+        fh.write(text)
+        fh.close()
+        return Path(fh.name)
+
+    setattr(tui, "out", fake_out)
+    setattr(tui, "clear", fake_clear)
+    try:
+        # --- A: registry WITH 62 tracked entries -> count on verify+repair.
+        #     NEGATIVE PROBE: the two assert_body calls below fail outright
+        #     if the feature were absent (labels would carry no suffix).
+        reg = write_reg(json.dumps({"wrappedModels": [
+            {"modelKey": "local/w%d" % i} for i in range(62)]}))
+        try:
+            cs.CAPLIFT_REGISTRY = reg
+            assert tui.tracked_count() == 62, "A: tracked_count() != 62"
+            f = drive_menu()
+            assert_body(f, "Verify wrappers (read-only) - 62 tracked", "A")
+            assert_body(f, "Verify + repair wrappers (re-attach failed)"
+                           " - 62 tracked", "A")
+            # scope: the install entry must NOT carry the suffix
+            assert not any("Install template" in ln and "tracked" in ln
+                           for ln in f), \
+                "A: install entry got a count suffix"
+        finally:
+            os.unlink(reg)
+        # --- B: registry MISSING -> None, no suffix, labels as before
+        cs.CAPLIFT_REGISTRY = Path(tempfile.gettempdir()) / \
+            "no-such-caplift-registry-026.json"
+        assert tui.tracked_count() is None, "B: missing registry != None"
+        f = drive_menu()
+        assert any("Verify wrappers (read-only)" in ln
+                   and "tracked" not in ln for ln in f), \
+            "B: missing registry still shows a count suffix"
+        # --- C: registry EMPTY (parses, 0 entries) -> explicit message
+        reg = write_reg(json.dumps({"wrappedModels": []}))
+        try:
+            cs.CAPLIFT_REGISTRY = reg
+            assert tui.tracked_count() == 0, "C: empty registry != 0"
+            f = drive_menu()
+            assert_body(f, "Verify wrappers (read-only)"
+                           " - no wrappers tracked", "C")
+        finally:
+            os.unlink(reg)
+        # --- D: corrupt registry -> graceful None, no crash, no suffix
+        reg = write_reg("{not json!!")
+        try:
+            cs.CAPLIFT_REGISTRY = reg
+            assert tui.tracked_count() is None, "D: corrupt registry != None"
+            f = drive_menu()
+            assert not any("tracked" in ln for ln in f if "Verify" in ln), \
+                "D: corrupt registry shows a count suffix"
+        finally:
+            os.unlink(reg)
+        # --- width cap: every drawn line (all cases) <= 100 cols
+        flush()
+        for ln in all_lines:
+            if T.visible_width(ln) > 100:
+                raise AssertionError(f"frame line > 100 cols: {ln[:60]!r}")
+    finally:
+        cs.CAPLIFT_REGISTRY = orig_reg
+        setattr(tui, "out", orig_out)
+        setattr(tui, "clear", orig_clear)
+        tui.HELP_OPEN = False
+        try:
+            delattr(tui, "read_key")
+        except AttributeError:
+            pass
+    return ("tracked_count: 62 entries->62, missing->None, empty->0, "
+            "corrupt->None; menu: ' - 62 tracked' on verify+repair only "
+            "(install untouched), ' - no wrappers tracked' at zero, no "
+            "suffix on missing/corrupt; <=100 cols")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -2120,6 +2245,7 @@ def main():
     check("verify-only", t_verify_only)
     check("verify-fix", t_verify_fix)
     check("tui-verify-entry", t_tui_verify_entry)
+    check("tui-tracked-count", t_tui_tracked_count)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

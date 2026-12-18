@@ -30,7 +30,11 @@ it drops you into the same menus). The TUI walks you through:
 0. **Action** — install, **verify** wrappers (read-only config read-back,
    same as `--verify`), or **verify + repair** (re-attaches the template to
    every wrapper that fails verification, then shows the fixed / still-broken
-   summary in-frame — same as `--verify --fix`)
+   summary in-frame — same as `--verify --fix`). The verify/repair entries
+   show the tracked-wrapper count from the caplift registry at menu build
+   (e.g. `Verify wrappers (read-only) - 62 tracked`), so you can see at a
+   glance whether verify is worth running; with no registry the entries
+   simply render without the count.
 1. **Family** — Qwen 3.5/3.8 or Qwen 4 (arrow keys + Enter, or type the number)
 2. **Model** — live list of your installed GGUFs for that family, including
    already-wrapped ones (marked `[wrapped]`; picking one re-attaches the
