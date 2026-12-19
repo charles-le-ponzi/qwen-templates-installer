@@ -2,12 +2,14 @@
 
 ## STATUS
 
-- **Current score:** 100/100 (37/37 checks)
-- **Queue depth:** 4
-- **Last round:** 29 (KEEP, commit 718a1d8 — uninstall/rollback capability: detach_template()/run_uninstall(), --uninstall/--model-key/--yes CLI, new evaluator check uninstall-rollback, README section)
-- **Next job:** feature/install: batch install mode (queue top, score 26)
+- **Current score:** 100/100 (38/38 checks)
+- **Queue depth:** 2 (version checking 17.0 scout; progress indicator 0 owner)
+- **Last round:** 30 (KEEP, commit eac2d63 — batch install mode: --batch/--all-families, run_batch orchestrator, evaluator check batch-install)
+- **Next job:** harden/install: version checking for template packs (queue top, score 17)
 
 ## RECENT ACTIVITY
+
+- **2026-12-18 23:30 EST:** Fire. Health check: server up (port 2345). Tick: NEXT-JOB (batch install mode, score 26). Round 30 begun, queue popped, one worker dispatched (all queue items share caplift_setup.py/evaluate.py — hot files, serial). Worker delivered --batch KEYS / --all-families flags, run_batch() orchestrator with per-item progress + failure isolation, evaluator check 38 (batch-install), hermetic. Driver re-verified: SCORE 100 (38/38), pytest 4 passed, only scope files touched, --help exit 0. Eval 100 → verdict KEEP (commit eac2d63). Outcome recorded in scout memory. Queue hygiene: removed duplicate queue item (uninstall/rollback, source=owner, created 02:41:38Z) that round 29's chain call had re-queued by mistake — that job is complete (round 29 KEEP, commit 718a1d8). Chain stage skipped this fire: queue depth 2, loop will not idle.
 
 - **2026-12-18 21:55 EST:** Fire. Health check: server up (port 2345, PID 22368). Tick: NEXT-JOB (uninstall/rollback, score 39). Round 29 begun, queue popped, one worker dispatched (all queue items share evaluate.py/caplift_setup.py — hot files, serial). Worker delivered detach_template()/run_uninstall() + --uninstall/--model-key/--yes + evaluator check 37 + README section. Driver re-verified: SCORE: 100 (37/37), pytest 4 passed, only scope files touched. Eval 100 → verdict KEEP (commit 718a1d8) → chained. Outcome recorded.
 

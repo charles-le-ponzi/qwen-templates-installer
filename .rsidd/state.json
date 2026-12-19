@@ -22,17 +22,6 @@
   "problems": [],
   "queue": [
     {
-      "job": "feature/install: batch install mode - install multiple template packs in one run with progress tracking",
-      "scope": [
-        "caplift_setup.py",
-        "tui.py",
-        ".rsidd/evaluate.py"
-      ],
-      "source": "scout",
-      "score": 26.0,
-      "created": "2026-12-19T00:54:02.434156+00:00"
-    },
-    {
       "job": "harden/install: add version checking for template packs - detect when new template versions are available and offer update",
       "scope": [
         "caplift_setup.py",
@@ -51,17 +40,6 @@
       "source": "owner",
       "score": 0,
       "created": "2026-12-19T01:33:06.496028+00:00"
-    },
-    {
-      "job": "feature/install: add uninstall/rollback capability - remove installed templates and restore original LM Studio config",
-      "scope": [
-        "caplift_setup.py",
-        ".rsidd/evaluate.py",
-        "README.md"
-      ],
-      "source": "owner",
-      "score": 0,
-      "created": "2026-12-19T02:41:38.392823+00:00"
     }
   ],
   "rounds": [
@@ -751,14 +729,47 @@
       "started_at": "2026-12-19T01:58:41.264543+00:00",
       "verified": [],
       "not_verified": []
+    },
+    {
+      "id": 30,
+      "kind": "build",
+      "job": "feature/install: batch install mode - install multiple template packs in one run with progress tracking",
+      "scope": [
+        "caplift_setup.py",
+        "tui.py",
+        ".rsidd/evaluate.py"
+      ],
+      "status": "committed",
+      "verdict": "KEEP",
+      "score": 100.0,
+      "evals": {
+        "total": 100.0,
+        "target": 100.0,
+        "reached": true,
+        "timestamp": "2026-12-19T03:15:19+00:00",
+        "checks": [
+          {
+            "name": "theme_evaluator",
+            "weight": 100.0,
+            "passed": true,
+            "exit_code": 0,
+            "timed_out": false,
+            "output": " no-op, corrupt/missing config + missing/corrupt registry safe; --uninstall in --help\n  [PASS] batch-install: parse/family-resolve pure logic; hermetic run_batch: per-item [batch i/N] progress, ok/failed summary, failure isolation (rc 1, remaining items still run), --all-families expansion, family/key/empty-batch validation; run_install delegation + --model-key conflict guard; --batch/--all-families in --help\n============================================================\nSCORE: 100 (38/38 checks)\n"
+          }
+        ]
+      },
+      "commit": "eac2d63547ad83831ec70edecde8cc7a7662981c",
+      "started_at": "2026-12-19T03:02:24.369579+00:00",
+      "verified": [],
+      "not_verified": []
     }
   ],
   "runs": {
-    "28456": {
-      "pid": 28456,
-      "heartbeat": "2026-12-19T01:58:41.264549+00:00",
-      "task_id": "round-29",
-      "round": 29
+    "3296": {
+      "pid": 3296,
+      "heartbeat": "2026-12-19T03:02:24.369585+00:00",
+      "task_id": "round-30",
+      "round": 30
     }
   },
   "scout": {
@@ -825,6 +836,12 @@
         "verdict": "KEEP",
         "note": "",
         "at": "2026-12-19T02:43:01.259677+00:00"
+      },
+      {
+        "round": 30,
+        "verdict": "KEEP",
+        "note": "batch install mode: --batch/--all-families, run_batch orchestrator, evaluator check batch-install; 38/38, pytest 4 passed",
+        "at": "2026-12-19T03:25:36.683222+00:00"
       }
     ]
   },
