@@ -1,11 +1,69 @@
 {
-  "version": 2,
-  "project": "qwen-templates-installer",
-  "budget": {
-    "max_rounds": 1000000,
-    "wall_clock_hours": 1000000,
-    "target_score": 100
+  "version": 3,
+  "project": {
+    "name": "qwen-templates-installer",
+    "root": "H:\\HermesWorkspace\\qwen-templates-installer"
   },
+  "ambition": {
+    "file": "AMBITION.md",
+    "hash": "e1dbf0a1af4c56ec97e73d07c7a3c48fb5a309c5f3e05cab9d1b00129a046016",
+    "updated": "2026-12-19T00:26:52.618432+00:00"
+  },
+  "budget": {
+    "max_rounds": 0,
+    "wall_clock_hours": 0,
+    "target_score": 100,
+    "schedule_override_until": "2099-12-31T23:59:00"
+  },
+  "meta": {
+    "last_selfcheck": null,
+    "suite_pass": false
+  },
+  "problems": [],
+  "queue": [
+    {
+      "job": "feature/install: add uninstall/rollback capability - remove installed templates and restore original LM Studio config",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py",
+        "README.md"
+      ],
+      "source": "scout",
+      "score": 39.0,
+      "created": "2026-12-19T00:54:02.434152+00:00"
+    },
+    {
+      "job": "feature/install: batch install mode - install multiple template packs in one run with progress tracking",
+      "scope": [
+        "caplift_setup.py",
+        "tui.py",
+        ".rsidd/evaluate.py"
+      ],
+      "source": "scout",
+      "score": 26.0,
+      "created": "2026-12-19T00:54:02.434156+00:00"
+    },
+    {
+      "job": "harden/install: add version checking for template packs - detect when new template versions are available and offer update",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py"
+      ],
+      "source": "scout",
+      "score": 17.0,
+      "created": "2026-12-19T00:54:02.434160+00:00"
+    },
+    {
+      "job": "feature/UX: complete install progress indicator - round 27 was stale, finish the in-frame progress display for pack download/wrap/attach/verify steps",
+      "scope": [
+        "tui.py",
+        ".rsidd/evaluate.py"
+      ],
+      "source": "owner",
+      "score": 0,
+      "created": "2026-12-19T01:33:06.496028+00:00"
+    }
+  ],
   "rounds": [
     {
       "id": 1,
@@ -33,7 +91,11 @@
       "verified": [],
       "not_verified": [],
       "commit": "4b863ea",
-      "started_at": "2026-12-13T04:30:03"
+      "started_at": "2026-12-13T04:30:03",
+      "kind": "build",
+      "status": "committed",
+      "score": null,
+      "evals": null
     },
     {
       "id": 2,
@@ -56,7 +118,11 @@
       "verified": [],
       "not_verified": [],
       "commit": "a489407",
-      "started_at": "2026-12-13T05:11:40"
+      "started_at": "2026-12-13T05:11:40",
+      "kind": "build",
+      "status": "committed",
+      "score": null,
+      "evals": null
     },
     {
       "id": 3,
@@ -79,7 +145,11 @@
       "verified": [],
       "not_verified": [],
       "commit": "7943241",
-      "started_at": "2026-12-13T05:55:43"
+      "started_at": "2026-12-13T05:55:43",
+      "kind": "build",
+      "status": "committed",
+      "score": null,
+      "evals": null
     },
     {
       "id": 4,
@@ -102,7 +172,11 @@
       "verified": [],
       "not_verified": [],
       "commit": "1c26f31",
-      "started_at": "2026-12-13T06:45:14"
+      "started_at": "2026-12-13T06:45:14",
+      "kind": "build",
+      "status": "committed",
+      "score": null,
+      "evals": null
     },
     {
       "id": 5,
@@ -128,7 +202,11 @@
       "verified": [],
       "not_verified": [],
       "commit": "1c26f31",
-      "started_at": "2026-12-13T06:59:47"
+      "started_at": "2026-12-13T06:59:47",
+      "kind": "build",
+      "status": "committed",
+      "score": null,
+      "evals": null
     },
     {
       "id": 6,
@@ -149,7 +227,11 @@
       "verified": [],
       "not_verified": [],
       "commit": null,
-      "started_at": "2026-12-13T07:02:11"
+      "started_at": "2026-12-13T07:02:11",
+      "kind": "build",
+      "status": "rolled_back",
+      "score": null,
+      "evals": null
     },
     {
       "id": 7,
@@ -173,7 +255,11 @@
       "verified": [],
       "not_verified": [],
       "commit": "ff12d88",
-      "started_at": "2026-12-13T07:05:31"
+      "started_at": "2026-12-13T07:05:31",
+      "kind": "build",
+      "status": "committed",
+      "score": null,
+      "evals": null
     },
     {
       "id": 8,
@@ -207,7 +293,11 @@
         "live-terminal visual QA"
       ],
       "commit": "0e156a6",
-      "started_at": "2026-12-14T21:20:09"
+      "started_at": "2026-12-14T21:20:09",
+      "kind": "build",
+      "status": "committed",
+      "score": null,
+      "evals": null
     },
     {
       "id": 9,
@@ -237,7 +327,11 @@
         "live-terminal visual QA"
       ],
       "commit": "83ceffc",
-      "started_at": "2026-12-14T21:36:26"
+      "started_at": "2026-12-14T21:36:26",
+      "kind": "build",
+      "status": "committed",
+      "score": null,
+      "evals": null
     },
     {
       "id": 10,
@@ -264,7 +358,11 @@
         "captured-stdout-tail diagnostic path unexercised (no check currently fails)"
       ],
       "commit": "ec7af3c",
-      "started_at": "2026-12-14T21:54:37"
+      "started_at": "2026-12-14T21:54:37",
+      "kind": "build",
+      "status": "committed",
+      "score": null,
+      "evals": null
     },
     {
       "id": 11,
@@ -291,7 +389,11 @@
         "interactive TUI behavior beyond evaluator coverage"
       ],
       "commit": "355698f",
-      "started_at": "2026-12-14T22:13:08"
+      "started_at": "2026-12-14T22:13:08",
+      "kind": "build",
+      "status": "committed",
+      "score": null,
+      "evals": null
     },
     {
       "id": 12,
@@ -321,7 +423,11 @@
         "live-terminal visual QA of the help panel"
       ],
       "commit": "b267dd4",
-      "started_at": "2026-12-14T22:22:03"
+      "started_at": "2026-12-14T22:22:03",
+      "kind": "build",
+      "status": "committed",
+      "score": null,
+      "evals": null
     },
     {
       "id": 13,
@@ -350,7 +456,11 @@
         "live interactive TTY rendering of truecolor/256/16 tiers (headless evaluator only); actual install run against LM Studio (no models in env)"
       ],
       "commit": "b79c03b",
-      "started_at": "2026-12-15T04:16:49"
+      "started_at": "2026-12-15T04:16:49",
+      "kind": "build",
+      "status": "committed",
+      "score": null,
+      "evals": null
     },
     {
       "id": 14,
@@ -375,7 +485,11 @@
         "child did not run negative-path probe itself (parent did, in-memory, no disk mutation); live-terminal rendering"
       ],
       "commit": "03ab270",
-      "started_at": "2026-12-15T04:34:35"
+      "started_at": "2026-12-15T04:34:35",
+      "kind": "build",
+      "status": "committed",
+      "score": null,
+      "evals": null
     },
     {
       "id": 15,
@@ -402,7 +516,11 @@
         "real interactive TTY arrow-key behavior (headless fake-key harness only); truecolor-tier rendering of indicators (plain-only smoke; role() tier-safe by construction)"
       ],
       "commit": "9d51280",
-      "started_at": "2026-12-15T04:50:37"
+      "started_at": "2026-12-15T04:50:37",
+      "kind": "build",
+      "status": "committed",
+      "score": null,
+      "evals": null
     },
     {
       "id": 16,
@@ -431,7 +549,11 @@
         "HTML byte-level freshness not covered by check (only .txt per spec; HTML regen verified via +1-line diff); previews/evidence/*.png still stale (out of scope)"
       ],
       "commit": "c174aa2",
-      "started_at": "2026-12-15T05:07:50"
+      "started_at": "2026-12-15T05:07:50",
+      "kind": "build",
+      "status": "committed",
+      "score": null,
+      "evals": null
     },
     {
       "id": 17,
@@ -461,7 +583,11 @@
         "live TTY rendering of the rose-pine palette (headless harness only); HTML byte-freshness (evaluator covers .txt per spec)"
       ],
       "commit": "deac5fd",
-      "started_at": "2026-12-16T04:06:02"
+      "started_at": "2026-12-16T04:06:02",
+      "kind": "build",
+      "status": "committed",
+      "score": null,
+      "evals": null
     },
     {
       "id": 18,
@@ -492,7 +618,11 @@
         "live-terminal screenshot (PNGs are Pillow re-renders of frame text, not terminal captures); pixel-level vision QA of the 9 PNGs not opened (programmatic smoke only)"
       ],
       "commit": "deac5fd",
-      "started_at": "2026-12-16T04:27:39"
+      "started_at": "2026-12-16T04:27:39",
+      "kind": "build",
+      "status": "committed",
+      "score": null,
+      "evals": null
     },
     {
       "id": 19,
@@ -519,7 +649,11 @@
         "live-TTY interactive theme switching (headless harness only)"
       ],
       "commit": "aa95082",
-      "started_at": "2026-12-16T04:29:46"
+      "started_at": "2026-12-16T04:29:46",
+      "kind": "build",
+      "status": "committed",
+      "score": null,
+      "evals": null
     },
     {
       "id": 20,
@@ -552,16 +686,10 @@
       ],
       "commit": "b411874",
       "started_at": "2026-12-17T02:13:25",
-      "evals": [
-        {
-          "at": "2026-12-17T03:57:46",
-          "total": 100.0
-        },
-        {
-          "at": "2026-12-17T04:43:15",
-          "total": 100.0
-        }
-      ]
+      "evals": null,
+      "kind": "build",
+      "status": "committed",
+      "score": 100.0
     },
     {
       "id": 21,
@@ -598,12 +726,10 @@
       ],
       "commit": "52852bd",
       "started_at": "2026-12-17T04:55:21",
-      "evals": [
-        {
-          "at": "2026-12-17T05:41:55",
-          "total": 100.0
-        }
-      ]
+      "evals": null,
+      "kind": "build",
+      "status": "committed",
+      "score": 100.0
     },
     {
       "id": 22,
@@ -636,12 +762,10 @@
       ],
       "commit": "82fb381",
       "started_at": "2026-12-17T05:42:49",
-      "evals": [
-        {
-          "at": "2026-12-17T14:33:32",
-          "total": 100.0
-        }
-      ]
+      "evals": null,
+      "kind": "build",
+      "status": "committed",
+      "score": 100.0
     },
     {
       "id": 23,
@@ -673,12 +797,10 @@
       ],
       "commit": "76a27b9",
       "started_at": "2026-12-17T14:35:56",
-      "evals": [
-        {
-          "at": "2026-12-17T15:20:45",
-          "total": 100.0
-        }
-      ]
+      "evals": null,
+      "kind": "build",
+      "status": "committed",
+      "score": 100.0
     },
     {
       "id": 24,
@@ -708,12 +830,10 @@
       ],
       "commit": "0b12f93",
       "started_at": "2026-12-17T15:26:12",
-      "evals": [
-        {
-          "at": "2026-12-17T16:17:15",
-          "total": 100.0
-        }
-      ]
+      "evals": null,
+      "kind": "build",
+      "status": "committed",
+      "score": 100.0
     },
     {
       "id": 25,
@@ -741,12 +861,10 @@
       ],
       "commit": "b072cce",
       "started_at": "2026-12-17T16:22:44",
-      "evals": [
-        {
-          "at": "2026-12-17T17:56:27",
-          "total": 100.0
-        }
-      ]
+      "evals": null,
+      "kind": "build",
+      "status": "committed",
+      "score": 100.0
     },
     {
       "id": 26,
@@ -775,20 +893,18 @@
       ],
       "commit": "3c5364e",
       "started_at": "2026-12-17T18:06:52",
-      "evals": [
-        {
-          "at": "2026-12-17T19:46:59",
-          "total": 100.0
-        }
-      ]
+      "evals": null,
+      "kind": "build",
+      "status": "committed",
+      "score": 100.0
     },
     {
       "id": 27,
       "job": "install progress indicator in the TUI: run_install currently streams raw caplift output mid-frame; show step-by-step progress (pack download / wrap / attach / verify) in-frame instead, concept-check first",
       "scope": [
         "tui.py",
-        " .rsidd/evaluate.py",
-        " README.md"
+        ".rsidd/evaluate.py",
+        "README.md"
       ],
       "intent": {
         "planned_files": []
@@ -799,11 +915,111 @@
       "verified": [],
       "not_verified": [],
       "commit": null,
-      "started_at": "2026-12-17T19:55:39"
+      "started_at": "2026-12-17T19:55:39",
+      "evals": null,
+      "kind": "build",
+      "status": "stale",
+      "score": 100.0
+    },
+    {
+      "id": 28,
+      "kind": "build",
+      "job": "feature/UX: complete install progress indicator - round 27 was stale, finish the in-frame progress display for pack download/wrap/attach/verify steps",
+      "scope": [
+        "tui.py",
+        ".rsidd/evaluate.py"
+      ],
+      "status": "rolled_back",
+      "verdict": "ROLLBACK",
+      "score": 100.0,
+      "evals": {
+        "total": 100.0,
+        "target": 100.0,
+        "reached": true,
+        "timestamp": "2026-12-19T01:21:44+00:00",
+        "checks": [
+          {
+            "name": "theme_evaluator",
+            "weight": 100.0,
+            "passed": true,
+            "exit_code": 0,
+            "timed_out": false,
+            "output": " tui-tracked-count: tracked_count: 62 entries->62, missing->None, empty->0, corrupt->None; menu: ' - 62 tracked' on verify+repair only (install untouched), ' - no wrappers tracked' at zero, no suffix on missing/corrupt; <=100 cols\n  [PASS] install-progress: install_with_progress: worker thread + stdout capture, Packs/Wrap/Verify/Attach checklist in-frame, no leaks, results viewer shows full output; <=100 cols\n============================================================\nSCORE: 100 (37/37 checks)\n"
+          }
+        ]
+      },
+      "commit": null,
+      "started_at": "2026-12-19T00:55:25.708277+00:00",
+      "verified": [],
+      "not_verified": []
     }
   ],
-  "open_problems": [],
-  "queue": [],
-  "created_at": "2026-12-13T04:13:16",
-  "migrated_from": "v1"
+  "runs": {
+    "7676": {
+      "pid": 7676,
+      "heartbeat": "2026-12-19T00:55:25.708283+00:00",
+      "task_id": "round-28",
+      "round": 28
+    }
+  },
+  "scout": {
+    "last_run": "2026-12-19T00:54:02.434165+00:00",
+    "strategies_tried": [
+      {
+        "strategy": "grow",
+        "round": null,
+        "verdict": null,
+        "at": "2026-12-19T00:54:02.433974+00:00",
+        "jobs": [
+          "feature/UX: complete install progress indicator - round 27 was stale, finish the in-frame progress display for pack download/wrap/attach/verify steps",
+          "feature/install: add uninstall/rollback capability - remove installed templates and restore original LM Studio config",
+          "feature/install: batch install mode - install multiple template packs in one run with progress tracking",
+          "harden/install: add version checking for template packs - detect when new template versions are available and offer update"
+        ]
+      }
+    ],
+    "current_strategy": "grow",
+    "candidates": [
+      {
+        "job": "feature/UX: complete install progress indicator - round 27 was stale, finish the in-frame progress display for pack download/wrap/attach/verify steps",
+        "scope": [
+          "tui.py",
+          ".rsidd/evaluate.py"
+        ],
+        "score": 54.0,
+        "queued": true
+      },
+      {
+        "job": "feature/install: add uninstall/rollback capability - remove installed templates and restore original LM Studio config",
+        "scope": [
+          "caplift_setup.py",
+          ".rsidd/evaluate.py",
+          "README.md"
+        ],
+        "score": 39.0,
+        "queued": true
+      },
+      {
+        "job": "feature/install: batch install mode - install multiple template packs in one run with progress tracking",
+        "scope": [
+          "caplift_setup.py",
+          "tui.py",
+          ".rsidd/evaluate.py"
+        ],
+        "score": 26.0,
+        "queued": true
+      },
+      {
+        "job": "harden/install: add version checking for template packs - detect when new template versions are available and offer update",
+        "scope": [
+          "caplift_setup.py",
+          ".rsidd/evaluate.py"
+        ],
+        "score": 17.0,
+        "queued": true
+      }
+    ],
+    "last_failure": null
+  },
+  "stopped": false
 }
