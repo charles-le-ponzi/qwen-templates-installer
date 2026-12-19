@@ -2342,6 +2342,128 @@ def t_uninstall():
             "--uninstall in --help")
 
 
+# 38. Feature: batch install mode - multiple packs in one run, with
+#     per-item progress and an ok/failed summary. Hermetic: the LM Studio
+#     paths, caplift listing and run_install itself are stubbed, so the
+#     check never touches the network, LM Studio, or the real registry.
+def t_batch():
+    sys.path.insert(0, str(ROOT))
+    import caplift_setup as cs
+    for fn_name in ("run_batch", "parse_batch_keys", "batch_family_for_key"):
+        if getattr(cs, fn_name, None) is None:
+            raise AssertionError(f"{fn_name}() not implemented")
+    # --- pure: key parsing (commas/whitespace, empties, duplicates)
+    assert cs.parse_batch_keys("local/a, local/b ,,local/a c") == \
+        ["local/a", "local/b", "c"], cs.parse_batch_keys("local/a, local/b ,,local/a c")
+    assert cs.parse_batch_keys("") == [] and cs.parse_batch_keys(None) == []
+    # --- pure: family resolution from candidates and from tracked registry
+    models = [{"modelKey": "local/q35", "architecture": "qwen35"},
+              {"modelKey": "local/q4", "architecture": "qwen4exp"}]
+    tracked = [{"modelKey": "local/wrapped4", "wrapperModelId": "local/wrap4",
+                "targetDir": "", "baseModelId": "ponzles/qwen4-35b-a3b"}]
+    assert cs.batch_family_for_key("local/q35", models, tracked) == "1"
+    assert cs.batch_family_for_key("local/q4", models, tracked) == "2"
+    assert cs.batch_family_for_key("local/wrapped4", models, tracked) == "2"
+    assert cs.batch_family_for_key("local/nope", models, tracked) is None
+    # --- hermetic orchestration: stub environment + run_install
+    real = (cs.LMS_DIR, cs.find_lms, cs.CAPLIFT_EXE, cs.ensure_caplift,
+            cs.caplift_json, cs.run_install)
+    calls = []
+    with tempfile.TemporaryDirectory() as td:
+        fake_exe = Path(td) / "caplift.exe"
+        fake_exe.write_bytes(b"x")
+        try:
+            cs.LMS_DIR = Path(td)
+            cs.find_lms = lambda: "fake-lms"
+            cs.CAPLIFT_EXE = fake_exe
+            cs.ensure_caplift = lambda: str(fake_exe)
+
+            def fake_json(caplift, lms, *extra):
+                if "--available" in extra:
+                    return {"availableModels": models}
+                return {"wrappedModels": tracked}
+
+            cs.caplift_json = fake_json
+
+            def fake_install(**kw):
+                calls.append(kw)
+                # one item fails on purpose: the batch must keep going
+                return 0 if kw.get("model_key") != "local/q4" else 1
+
+            cs.run_install = fake_install
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_batch(model_keys="local/q35,local/q4", dry_run=True)
+            out = buf.getvalue()
+            assert rc == 1, f"expected rc 1 (one failing item), got {rc}\n{out}"
+            assert [c["model_key"] for c in calls] == ["local/q35", "local/q4"], calls
+            assert [c["family"] for c in calls] == ["1", "2"], calls
+            assert all(c["dry_run"] for c in calls), calls
+            assert "[batch 1/2]" in out and "[batch 2/2]" in out, out
+            assert "summary: 1 ok, 1 failed (of 2)" in out, out
+            assert "failed items: local/q4" in out, out
+            # all-success batch returns 0
+            calls.clear()
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_batch(model_keys=["local/q35"], dry_run=True)
+            assert rc == 0 and len(calls) == 1, (rc, calls)
+            assert "summary: 1 ok, 0 failed (of 1)" in buf.getvalue(), buf.getvalue()
+            # --all-families expands every candidate across families
+            # (swap in an always-ok install stub: both candidates are valid)
+            calls.clear()
+            cs.run_install = lambda **kw: (calls.append(kw), 0)[1]
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_batch(all_families=True, dry_run=True)
+            assert rc == 0, (rc, buf.getvalue())
+            assert sorted(c["model_key"] for c in calls) == \
+                ["local/q35", "local/q4"], calls
+            cs.run_install = fake_install
+            # --all-families + --family is a rejected conflict
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                assert cs.run_batch(all_families=True, family="2") == 1
+                assert "cannot be combined" in buf.getvalue(), buf.getvalue()
+            # unknown family / unresolvable key / empty batch: rc 1, nothing runs
+            for kw in ({"model_keys": "local/q35", "family": "9"},
+                       {"model_keys": "local/ghost"},
+                       {"model_keys": ""}):
+                calls.clear()
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    assert cs.run_batch(dry_run=True, **kw) == 1, (kw, buf.getvalue())
+                assert not calls, (kw, calls)
+        finally:
+            (cs.LMS_DIR, cs.find_lms, cs.CAPLIFT_EXE, cs.ensure_caplift,
+             cs.caplift_json, cs.run_install) = real
+    # --- run_install delegates batch kwargs to run_batch (CLI parity)
+    real_rb = cs.run_batch
+    seen = {}
+    try:
+        cs.run_batch = lambda **kw: (seen.update(kw), 0)[1]
+        assert cs.run_install(batch="local/q35", dry_run=True) == 0
+        assert seen.get("model_keys") == "local/q35" and seen.get("dry_run") is True, seen
+        # --model-key combined with --batch is rejected before any listing
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            assert cs.run_install(batch="x", model_key="y") == 1
+        assert "cannot be combined" in buf.getvalue(), buf.getvalue()
+    finally:
+        cs.run_batch = real_rb
+    # --- CLI surface: --batch / --all-families in --help
+    r = subprocess.run([sys.executable, str(SCRIPT), "--help"],
+                       capture_output=True, text=True, timeout=60,
+                       encoding="utf-8", errors="replace")
+    assert r.returncode == 0 and "--batch" in r.stdout \
+        and "--all-families" in r.stdout, r.stdout[-200:]
+    return ("parse/family-resolve pure logic; hermetic run_batch: per-item "
+            "[batch i/N] progress, ok/failed summary, failure isolation (rc 1, "
+            "remaining items still run), --all-families expansion, family/key/"
+            "empty-batch validation; run_install delegation + --model-key "
+            "conflict guard; --batch/--all-families in --help")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -2387,6 +2509,7 @@ def main():
     check("tui-verify-entry", t_tui_verify_entry)
     check("tui-tracked-count", t_tui_tracked_count)
     check("uninstall-rollback", t_uninstall)
+    check("batch-install", t_batch)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

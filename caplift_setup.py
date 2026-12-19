@@ -883,16 +883,26 @@ def run_uninstall(model_key=None, assume_yes=False):
 
 def run_install(family=None, model_key=None, dry_run=False, no_wrap=False,
                 no_attach=False, update_packs=False, force_wrap=False,
-                env_file=None, verbose=True):
+                env_file=None, batch=None, all_families=False, verbose=True):
     """Run the full install. Returns 0 on success, non-zero on failure/quit.
 
     Shared by the CLI (main) and the TUI (tui.py). When `family`/`model_key`
     are None the corresponding menu is shown (only possible interactively).
     `verbose=False` suppresses the banner (the TUI draws its own).
+    `batch` (comma-separated model keys) or `all_families=True` delegate to
+    run_batch(): multiple packs installed in one run with progress tracking.
     """
     ap = argparse.ArgumentParser(description="Install ponzles CapLift packs + wrap a GGUF")
     ap.add_argument("--family", choices=list(FAMILIES), help="skip the family menu")
     ap.add_argument("--model-key", help="skip the model menu (caplift modelKey)")
+    ap.add_argument("--batch", metavar="KEYS",
+                    help="batch install: comma-separated caplift model keys, "
+                         "installed one after another in a single run with "
+                         "per-item progress and an ok/failed summary "
+                         "(family auto-resolved per key; pin with --family)")
+    ap.add_argument("--all-families", action="store_true",
+                    help="install every candidate model of every known family "
+                         "in one run (batch mode)")
     ap.add_argument("--dry-run", action="store_true", help="preview only; no writes")
     ap.add_argument("--no-wrap", action="store_true", help="install packs + jinja, do not wrap")
     ap.add_argument("--no-attach", action="store_true",
@@ -909,6 +919,16 @@ def run_install(family=None, model_key=None, dry_run=False, no_wrap=False,
     args.update_packs = update_packs
     args.force_wrap = force_wrap
     args.env_file = env_file
+
+    # Batch mode: hand the whole run to run_batch() (progress + summary).
+    if batch is not None or all_families:
+        if model_key:
+            print("ERROR: --model-key cannot be combined with --batch/--all-families")
+            return 1
+        return run_batch(model_keys=batch, family=family, dry_run=dry_run,
+                         no_wrap=no_wrap, no_attach=no_attach,
+                         update_packs=update_packs, force_wrap=force_wrap,
+                         env_file=env_file, all_families=all_families)
 
     # Fix stdout/stderr encoding so non-ASCII model paths / caplift output
     # (CJK, etc.) never crash on a redirected pipe under a legacy code page.
@@ -1152,10 +1172,165 @@ def run_install(family=None, model_key=None, dry_run=False, no_wrap=False,
     return 0
 
 
+def parse_batch_keys(spec):
+    """Split a --batch value into a clean, order-preserving key list.
+
+    Accepts comma- and/or whitespace-separated model keys; empty items and
+    duplicates are dropped (first occurrence wins). Returns a list of keys.
+    """
+    keys = []
+    for part in re.split(r"[,\s]+", spec or ""):
+        k = part.strip()
+        if k and k not in keys:
+            keys.append(k)
+    return keys
+
+
+def batch_family_for_key(model_key, models, tracked):
+    """Resolve which template family a batch model key belongs to.
+
+    Checks the family candidate lists first (unwrapped GGUFs), then the
+    already-wrapped registry (caplift --available hides wrapped models).
+    Returns the family key ('1'/'2'), or None when the key matches no family.
+    """
+    for fk, fam in FAMILIES.items():
+        if any(m.get("modelKey") == model_key for m in family_candidates(models, fam)):
+            return fk
+    for w in tracked:
+        if w.get("modelKey") != model_key:
+            continue
+        blob = {"displayName": w.get("wrapperModelId", ""),
+                "path": w.get("targetDir", ""),
+                "publisher": w.get("baseModelId", "")}
+        for fk, fam in FAMILIES.items():
+            if matches_family(blob, fam):
+                return fk
+    return None
+
+
+def run_batch(model_keys=None, family=None, dry_run=False, no_wrap=False,
+              no_attach=False, update_packs=False, force_wrap=False,
+              env_file=None, all_families=False):
+    """Install multiple template packs in one run, with per-item progress.
+
+    `model_keys` is a list of caplift model keys (or a comma-separated
+    string); each is installed via run_install() in sequence and tagged with
+    its family (auto-resolved from the model lists, or pinned with `family`).
+    With `all_families=True` every candidate model of every family is
+    installed instead. A failing item never aborts the run; the final
+    summary reports how many items succeeded vs failed. Returns 0 when every
+    item succeeded (an empty plan is a no-op success), 1 otherwise.
+    """
+    if isinstance(model_keys, str):
+        model_keys = parse_batch_keys(model_keys)
+    model_keys = list(model_keys or [])
+
+    if all_families and family:
+        print("ERROR: --all-families cannot be combined with --family "
+              "(it installs every family)")
+        return 1
+
+    # Fix stdout/stderr encoding once for the whole batch (same guard as
+    # run_install: non-ASCII paths must never crash a redirected pipe).
+    for _s in (sys.stdout, sys.stderr):
+        try:
+            _s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+    print("=" * 60)
+    print(" ponzles chat-template packs - CapLift installer (batch mode)")
+    print("=" * 60)
+
+    if not LMS_DIR.exists():
+        print(f"ERROR: LM Studio directory not found: {LMS_DIR}")
+        return 1
+    lms = find_lms()
+    if not lms:
+        print("ERROR: lms.exe not found (LM Studio CLI). Install LM Studio first.")
+        return 1
+
+    if family and family not in FAMILIES:
+        print(f"ERROR: unknown family {family!r}; valid: {', '.join(FAMILIES)}")
+        return 1
+
+    # One listing pass up front: needed for family resolution and for
+    # --all-families. dry-run without caplift installed cannot list models;
+    # batch mode needs the lists, so fail loudly instead of guessing.
+    if dry_run and not CAPLIFT_EXE.exists():
+        print("[note] caplift not installed; batch mode needs model listings "
+              "to resolve families - install caplift or run a single --family "
+              "--dry-run instead")
+        return 1
+    try:
+        caplift = ensure_caplift()
+        models = caplift_json(caplift, lms, "--available").get("availableModels", [])
+        tracked = caplift_json(caplift, lms).get("wrappedModels", [])
+    except SystemExit as e:
+        print(f"ERROR: {e}")
+        return 1
+
+    if all_families:
+        plan = []
+        for fk, fam in FAMILIES.items():
+            for m in family_candidates(models, fam):
+                plan.append((fk, m.get("modelKey", "")))
+    else:
+        if not model_keys:
+            print("ERROR: --batch needs model keys (comma-separated), or use "
+                  "--all-families")
+            return 1
+        plan = []
+        for k in model_keys:
+            fk = family or batch_family_for_key(k, models, tracked)
+            if not fk:
+                print(f"ERROR: --batch key {k!r} matches no known family "
+                      f"(pass --family to pin one)")
+                return 1
+            plan.append((fk, k))
+
+    if not plan:
+        print("Batch mode: nothing to install (no matching models found).")
+        return 0
+
+    total = len(plan)
+    ok = failed = 0
+    failures = []
+    for i, (fk, key) in enumerate(plan, 1):
+        fam = FAMILIES[fk]
+        print(f"\n[batch {i}/{total}] {fam['label']} - {key}")
+        rc = run_install(family=fk, model_key=key, dry_run=dry_run,
+                         no_wrap=no_wrap, no_attach=no_attach,
+                         update_packs=update_packs, force_wrap=force_wrap,
+                         env_file=env_file, verbose=False)
+        if rc == 0:
+            ok += 1
+            print(f"[batch {i}/{total}] OK: {key}")
+        else:
+            failed += 1
+            failures.append(key)
+            print(f"[batch {i}/{total}] FAILED (exit {rc}): {key}")
+
+    print("\n" + "=" * 60)
+    print(f"[batch] summary: {ok} ok, {failed} failed (of {total})")
+    if failures:
+        print("[batch] failed items: " + ", ".join(failures))
+    print("=" * 60)
+    return 0 if failed == 0 else 1
+
+
 def main():
     ap = argparse.ArgumentParser(description="Install ponzles CapLift packs + wrap a GGUF")
     ap.add_argument("--family", choices=list(FAMILIES), help="skip the family menu")
     ap.add_argument("--model-key", help="skip the model menu (caplift modelKey)")
+    ap.add_argument("--batch", metavar="KEYS",
+                    help="batch install: comma-separated caplift model keys, "
+                         "installed one after another in a single run with "
+                         "per-item progress and an ok/failed summary "
+                         "(family auto-resolved per key; pin with --family)")
+    ap.add_argument("--all-families", action="store_true",
+                    help="install every candidate model of every known family "
+                         "in one run (batch mode)")
     ap.add_argument("--dry-run", action="store_true", help="preview only; no writes")
     ap.add_argument("--no-wrap", action="store_true", help="install packs + jinja, do not wrap")
     ap.add_argument("--no-attach", action="store_true",
@@ -1192,7 +1367,8 @@ def main():
         family=args.family, model_key=args.model_key, dry_run=args.dry_run,
         no_wrap=args.no_wrap, no_attach=args.no_attach,
         update_packs=args.update_packs, force_wrap=args.force_wrap,
-        env_file=args.env_file))
+        env_file=args.env_file, batch=args.batch,
+        all_families=args.all_families))
 
 
 def run_tui():
