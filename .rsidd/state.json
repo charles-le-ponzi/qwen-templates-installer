@@ -17,21 +17,10 @@
   },
   "meta": {
     "last_selfcheck": null,
-    "suite_pass": false
+    "suite_pass": true
   },
   "problems": [],
   "queue": [
-    {
-      "job": "feature/install: add uninstall/rollback capability - remove installed templates and restore original LM Studio config",
-      "scope": [
-        "caplift_setup.py",
-        ".rsidd/evaluate.py",
-        "README.md"
-      ],
-      "source": "scout",
-      "score": 39.0,
-      "created": "2026-12-19T00:54:02.434152+00:00"
-    },
     {
       "job": "feature/install: batch install mode - install multiple template packs in one run with progress tracking",
       "scope": [
@@ -62,243 +51,20 @@
       "source": "owner",
       "score": 0,
       "created": "2026-12-19T01:33:06.496028+00:00"
+    },
+    {
+      "job": "feature/install: add uninstall/rollback capability - remove installed templates and restore original LM Studio config",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py",
+        "README.md"
+      ],
+      "source": "owner",
+      "score": 0,
+      "created": "2026-12-19T02:41:38.392823+00:00"
     }
   ],
   "rounds": [
-    {
-      "id": 1,
-      "job": "feature/content: add 9th theme (nord) + decouple evaluator theme-count from hardcoded 8",
-      "scope": [
-        "themes.py",
-        ".rsidd/evaluate.py",
-        "preview.py",
-        "tui.py"
-      ],
-      "intent": {
-        "planned_files": [
-          "themes.py",
-          ".rsidd/evaluate.py",
-          "preview.py",
-          "previews/nord.txt",
-          "previews/nord.html"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [],
-      "not_verified": [],
-      "commit": "4b863ea",
-      "started_at": "2026-12-13T04:30:03",
-      "kind": "build",
-      "status": "committed",
-      "score": null,
-      "evals": null
-    },
-    {
-      "id": 2,
-      "job": "polish/UX: number-mode invalid choice redraws full frame with inline error instead of printing below it",
-      "scope": [
-        "tui.py",
-        ".rsidd/evaluate.py"
-      ],
-      "intent": {
-        "planned_files": [
-          "tui.py",
-          ".rsidd/evaluate.py"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [],
-      "not_verified": [],
-      "commit": "a489407",
-      "started_at": "2026-12-13T05:11:40",
-      "kind": "build",
-      "status": "committed",
-      "score": null,
-      "evals": null
-    },
-    {
-      "id": 3,
-      "job": "feature: alternate-screen-buffer pattern (1049h/l + cursor hide/show + ANSI clear) replaces cls/clear shell-out; cleanup on every exit path",
-      "scope": [
-        "tui.py",
-        ".rsidd/evaluate.py"
-      ],
-      "intent": {
-        "planned_files": [
-          "tui.py",
-          ".rsidd/evaluate.py"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [],
-      "not_verified": [],
-      "commit": "7943241",
-      "started_at": "2026-12-13T05:55:43",
-      "kind": "build",
-      "status": "committed",
-      "score": null,
-      "evals": null
-    },
-    {
-      "id": 4,
-      "job": "harden: wordmark() width-safe fallback for any input (>100 cols degrades to plain centered text, never exceeds MAX_WIDTH)",
-      "scope": [
-        "themes.py",
-        ".rsidd/evaluate.py"
-      ],
-      "intent": {
-        "planned_files": [
-          "themes.py",
-          ".rsidd/evaluate.py"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [],
-      "not_verified": [],
-      "commit": "1c26f31",
-      "started_at": "2026-12-13T06:45:14",
-      "kind": "build",
-      "status": "committed",
-      "score": null,
-      "evals": null
-    },
-    {
-      "id": 5,
-      "job": "polish: mascots rendered in theme accent color on color tiers (per-theme color variation), plain mode unchanged",
-      "scope": [
-        "themes.py",
-        "tui.py",
-        ".rsidd/evaluate.py"
-      ],
-      "intent": {
-        "planned_files": [
-          "themes.py",
-          "tui.py",
-          ".rsidd/evaluate.py"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "robustness": 100.0,
-        "total": 100.0
-      },
-      "verified": [],
-      "not_verified": [],
-      "commit": "1c26f31",
-      "started_at": "2026-12-13T06:59:47",
-      "kind": "build",
-      "status": "committed",
-      "score": null,
-      "evals": null
-    },
-    {
-      "id": 6,
-      "job": "test",
-      "scope": [
-        "x"
-      ],
-      "intent": {
-        "planned_files": [
-          "x"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "ROLLBACK",
-      "scores": {
-        "total": 0.0
-      },
-      "verified": [],
-      "not_verified": [],
-      "commit": null,
-      "started_at": "2026-12-13T07:02:11",
-      "kind": "build",
-      "status": "rolled_back",
-      "score": null,
-      "evals": null
-    },
-    {
-      "id": 7,
-      "job": "feature/content: add 10th theme (dracula) + VIBES entry; proves evaluator count-decoupling end-to-end",
-      "scope": [
-        "themes.py",
-        "previews/"
-      ],
-      "intent": {
-        "planned_files": [
-          "themes.py",
-          "previews/dracula.txt",
-          "previews/dracula.html"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [],
-      "not_verified": [],
-      "commit": "ff12d88",
-      "started_at": "2026-12-13T07:05:31",
-      "kind": "build",
-      "status": "committed",
-      "score": null,
-      "evals": null
-    },
-    {
-      "id": 8,
-      "job": "feature/content: add 11th theme (monokai) - classic Monokai palette, zero evaluator edits",
-      "scope": [
-        "themes.py",
-        "previews/monokai.txt",
-        "previews/monokai.html"
-      ],
-      "intent": {
-        "planned_files": [
-          "themes.py",
-          "previews/monokai.txt",
-          "previews/monokai.html"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [
-        "evaluator 20/20 SCORE 100, 11 themes checked (dynamic count, zero evaluator edits)",
-        "contrast: text 13.94:1, accent 9.58:1, title 10.44:1, border/muted 3.03:1 on bg #272822",
-        "preview.py regen: only monokai files new, other 10 previews byte-identical",
-        "tui.py --list-themes includes monokai; git diff clean after every patch"
-      ],
-      "not_verified": [
-        "HTML preview viewed in a real browser (only .txt frame inspected)",
-        "256/16-color tier appearance (evaluator does not test these)",
-        "live-terminal visual QA"
-      ],
-      "commit": "0e156a6",
-      "started_at": "2026-12-14T21:20:09",
-      "kind": "build",
-      "status": "committed",
-      "score": null,
-      "evals": null
-    },
     {
       "id": 9,
       "job": "polish/UX: constant panel height when inline error shows - reserve error slot in select/options panels + lock with new evaluator check panel-height-stable",
@@ -952,14 +718,47 @@
       "started_at": "2026-12-19T00:55:25.708277+00:00",
       "verified": [],
       "not_verified": []
+    },
+    {
+      "id": 29,
+      "kind": "build",
+      "job": "feature/install: add uninstall/rollback capability - remove installed templates and restore original LM Studio config",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py",
+        "README.md"
+      ],
+      "status": "committed",
+      "verdict": "KEEP",
+      "score": 100.0,
+      "evals": {
+        "total": 100.0,
+        "target": 100.0,
+        "reached": true,
+        "timestamp": "2026-12-19T02:40:56+00:00",
+        "checks": [
+          {
+            "name": "theme_evaluator",
+            "weight": 100.0,
+            "passed": true,
+            "exit_code": 0,
+            "timed_out": false,
+            "output": " missing->None, empty->0, corrupt->None; menu: ' - 62 tracked' on verify+repair only (install untouched), ' - no wrappers tracked' at zero, no suffix on missing/corrupt; <=100 cols\n  [PASS] uninstall-rollback: detach/run_uninstall: field removed, unrelated fields kept, registry cleaned (other keys preserved), second uninstall no-op, corrupt/missing config + missing/corrupt registry safe; --uninstall in --help\n============================================================\nSCORE: 100 (37/37 checks)\n"
+          }
+        ]
+      },
+      "commit": "718a1d8f1b6d8d14343a3d5a42e984529f7a2bdd",
+      "started_at": "2026-12-19T01:58:41.264543+00:00",
+      "verified": [],
+      "not_verified": []
     }
   ],
   "runs": {
-    "7676": {
-      "pid": 7676,
-      "heartbeat": "2026-12-19T00:55:25.708283+00:00",
-      "task_id": "round-28",
-      "round": 28
+    "28456": {
+      "pid": 28456,
+      "heartbeat": "2026-12-19T01:58:41.264549+00:00",
+      "task_id": "round-29",
+      "round": 29
     }
   },
   "scout": {
@@ -967,8 +766,8 @@
     "strategies_tried": [
       {
         "strategy": "grow",
-        "round": null,
-        "verdict": null,
+        "round": 29,
+        "verdict": "KEEP",
         "at": "2026-12-19T00:54:02.433974+00:00",
         "jobs": [
           "feature/UX: complete install progress indicator - round 27 was stale, finish the in-frame progress display for pack download/wrap/attach/verify steps",
@@ -1019,7 +818,15 @@
         "queued": true
       }
     ],
-    "last_failure": null
+    "last_failure": null,
+    "history": [
+      {
+        "round": 29,
+        "verdict": "KEEP",
+        "note": "",
+        "at": "2026-12-19T02:43:01.259677+00:00"
+      }
+    ]
   },
   "stopped": false
 }

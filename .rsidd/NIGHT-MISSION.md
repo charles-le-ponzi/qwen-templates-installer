@@ -4,10 +4,12 @@
 
 - **Current score:** 100/100 (37/37 checks)
 - **Queue depth:** 4
-- **Last round:** 28 (ROLLBACK — suite wasn't green at verdict time; tests/ directory now created)
-- **Next job:** feature/UX: complete install progress indicator (round 27 was stale)
+- **Last round:** 29 (KEEP, commit 718a1d8 — uninstall/rollback capability: detach_template()/run_uninstall(), --uninstall/--model-key/--yes CLI, new evaluator check uninstall-rollback, README section)
+- **Next job:** feature/install: batch install mode (queue top, score 26)
 
 ## RECENT ACTIVITY
+
+- **2026-12-18 21:55 EST:** Fire. Health check: server up (port 2345, PID 22368). Tick: NEXT-JOB (uninstall/rollback, score 39). Round 29 begun, queue popped, one worker dispatched (all queue items share evaluate.py/caplift_setup.py — hot files, serial). Worker delivered detach_template()/run_uninstall() + --uninstall/--model-key/--yes + evaluator check 37 + README section. Driver re-verified: SCORE: 100 (37/37), pytest 4 passed, only scope files touched. Eval 100 → verdict KEEP (commit 718a1d8) → chained. Outcome recorded.
 
 - **2026-12-18 19:48 EST:** Fire started. Health check: server up (port 2345, PID 27304). Tick: SCOUT-DUE. Scout wave queued 4 items. Tick: NEXT-JOB (install progress indicator). Round 28 begun, worker dispatched. Worker completed (37/37 PASS, score 100). Eval: 100. Verdict: ROLLBACK (suite not green — tests/ directory missing). Created tests/ directory with smoke tests (4/4 pass). Chain recorded next round.
 
