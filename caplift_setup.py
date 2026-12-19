@@ -12,6 +12,7 @@ already-wrapped models are skipped (use --force-wrap to redo one).
 Stdlib only. See README.md. Use --dry-run to preview.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -157,6 +158,204 @@ def ensure_packs(fam, token, update):
         except Exception as e:
             raise SystemExit(f"ERROR downloading {f}: {e}")
     return dst
+
+
+def compare_pack_versions(local, upstream):
+    """Pure pack version check. No network, no disk, no prompts.
+
+    `local` and `upstream` are dicts with these keys (all optional):
+        revision     - integer "revision" from manifest.json, or None
+        manifest_sha - sha256 hex of manifest.json bytes, or None
+        model_sha    - sha256 hex of model.yaml bytes, or None
+
+    Returns (verdict, detail). The verdict is one of:
+        "up-to-date"       - same revision, or matching content hashes
+        "update-available" - upstream revision is newer, or hashes differ
+        "unknown"          - no usable revision or hash to compare
+
+    Signal order: integer revision first, then the manifest.json hash,
+    then the model.yaml hash. A newer local revision is not an update.
+    """
+    lr = local.get("revision")
+    ur = upstream.get("revision")
+    if (isinstance(lr, int) and not isinstance(lr, bool)
+            and isinstance(ur, int) and not isinstance(ur, bool)):
+        if ur > lr:
+            return "update-available", f"revision {lr} -> {ur}"
+        if ur == lr:
+            return "up-to-date", f"revision {lr}"
+        return "up-to-date", f"local revision {lr} is newer than upstream {ur}"
+    lm = local.get("manifest_sha")
+    um = upstream.get("manifest_sha")
+    if lm and um:
+        if lm == um:
+            return "up-to-date", "manifest.json hashes match"
+        return "update-available", "manifest.json hashes differ"
+    ly = local.get("model_sha")
+    uy = upstream.get("model_sha")
+    if ly and uy:
+        if ly == uy:
+            return "up-to-date", "model.yaml hashes match"
+        return "update-available", "model.yaml hashes differ"
+    return "unknown", "no usable revision or content hashes to compare"
+
+
+def _sha256_file(path):
+    """sha256 hex of a file's bytes; None when the file is missing/unreadable."""
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _fetch_upstream_manifest(fam, token=None):
+    """Fetch and parse a family's upstream manifest.json. Read-only.
+
+    Returns (data, raw, err): the parsed manifest, its raw bytes, and an
+    error string. On failure data/raw are None and err explains why.
+    Never raises: offline or a bad upstream response degrades to an error
+    string, so the version check cannot crash.
+    """
+    url = (f"https://huggingface.co/{fam['hf_repo']}/resolve/main/"
+           f"lm-studio/{fam['pack_subdir']}/manifest.json")
+    try:
+        raw = http_get(url, token=token)
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            return None, None, f"upstream manifest is not a JSON object ({url})"
+        return data, raw, None
+    except urllib.error.HTTPError as e:
+        return None, None, f"upstream manifest fetch failed: HTTP {e.code} ({url})"
+    except Exception as e:  # noqa: BLE001 - version check degrades, never crashes
+        return None, None, f"upstream manifest fetch failed ({url}: {e})"
+
+
+def _read_local_pack(pack_dir):
+    """Build the local side of compare_pack_versions() from a pack dir.
+
+    Returns (local, manifest_ok). manifest_ok is False when manifest.json
+    is missing or unparseable; the caller then reports an update, because
+    the update path re-downloads the pack files.
+    """
+    pack_dir = Path(pack_dir)
+    local = {"revision": None,
+             "manifest_sha": _sha256_file(pack_dir / "manifest.json"),
+             "model_sha": _sha256_file(pack_dir / "model.yaml")}
+    manifest_ok = False
+    try:
+        data = json.loads((pack_dir / "manifest.json").read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            manifest_ok = True
+            rev = data.get("revision")
+            if isinstance(rev, int) and not isinstance(rev, bool):
+                local["revision"] = rev
+    except (OSError, ValueError):  # missing, unreadable, or not valid JSON
+        pass
+    return local, manifest_ok
+
+
+def run_check_updates(env_file=None):
+    """--check-updates: compare installed packs against upstream. Read-only.
+
+    For every family that has a pack installed locally, fetch the upstream
+    manifest.json and compare the "revision" field (content hashes are the
+    fallback when a revision is missing). Print up-to-date or
+    update-available with the local vs upstream revision, and point at the
+    update path. Nothing is ever written; a network failure prints a clear
+    message and the run continues with the other families.
+
+    Returns 0 when every installed pack is up-to-date, 1 when an update is
+    available or the check could not complete.
+    """
+    for _s in (sys.stdout, sys.stderr):
+        try:
+            _s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    token = None
+    if env_file or os.environ.get("HF_TOKEN"):
+        import argparse as _ap
+        token = load_token(_ap.Namespace(env_file=env_file))
+    print("=" * 60)
+    print(" pack version check - local packs vs upstream")
+    print("=" * 60)
+    n_checked = n_update = n_fail = 0
+    for fam_key in sorted(FAMILIES):
+        fam = FAMILIES[fam_key]
+        label = fam["pack_subdir"]
+        pack_dir = HUB_MODELS / "ponzles" / label
+        if not any((pack_dir / f).exists() for f in PACK_FILES):
+            print(f"[check] {label}: not installed locally - skipping")
+            continue
+        n_checked += 1
+        local, manifest_ok = _read_local_pack(pack_dir)
+        if not manifest_ok:
+            n_update += 1
+            print(f"[check] {label}: UPDATE AVAILABLE - local manifest.json "
+                  "is missing or corrupt")
+            print(f"[check]        update path: python caplift_setup.py "
+                  f"--family {fam_key} --update-packs")
+            continue
+        upstream, raw, err = _fetch_upstream_manifest(fam, token=token)
+        if upstream is None:
+            n_fail += 1
+            print(f"[check] {label}: WARNING check could not complete - {err}")
+            print("[check]        offline or upstream unreachable; "
+                  "nothing was changed")
+            continue
+        up = {"revision": upstream.get("revision"),
+              "manifest_sha": hashlib.sha256(raw).hexdigest(),
+              "model_sha": None}
+        if not (isinstance(up["revision"], int)
+                and not isinstance(up["revision"], bool)):
+            # No usable upstream revision: best-effort fetch of model.yaml
+            # so the content-hash fallback has both sides to compare.
+            yurl = (f"https://huggingface.co/{fam['hf_repo']}/resolve/main/"
+                    f"lm-studio/{fam['pack_subdir']}/model.yaml")
+            try:
+                up["model_sha"] = hashlib.sha256(http_get(yurl, token=token)).hexdigest()
+            except Exception:  # noqa: BLE001 - fallback signal only
+                pass
+        verdict, detail = compare_pack_versions(local, up)
+        if verdict == "update-available":
+            n_update += 1
+            lrev, urev = local.get("revision"), up.get("revision")
+            if (isinstance(lrev, int) and not isinstance(lrev, bool)
+                    and isinstance(urev, int) and not isinstance(urev, bool)):
+                rev_info = f"local revision {lrev}, upstream revision {urev}"
+            else:
+                rev_info = "no usable revision; content hashes differ"
+            print(f"[check] {label}: UPDATE AVAILABLE ({rev_info})")
+            print(f"[check]        update path: python caplift_setup.py "
+                  f"--family {fam_key} --update-packs")
+        elif verdict == "up-to-date":
+            lrev, urev = local.get("revision"), up.get("revision")
+            if (isinstance(lrev, int) and not isinstance(lrev, bool)
+                    and isinstance(urev, int) and not isinstance(urev, bool)):
+                rev_info = f"revision {lrev}"
+            else:
+                rev_info = "content hashes match"
+            print(f"[check] {label}: up-to-date ({rev_info})")
+        else:
+            n_fail += 1
+            print(f"[check] {label}: WARNING version unknown - {detail}")
+            print("[check]        run the installer with --update-packs to "
+                  "refresh the pack files")
+    print("\n" + "=" * 60)
+    if n_checked == 0:
+        print("[check] no family packs installed locally - nothing to check.")
+        print("[check] run the installer first: python caplift_setup.py")
+        return 0
+    print(f"[check] {n_checked} pack(s) checked: {n_update} update(s) "
+          f"available, {n_fail} check(s) failed")
+    if n_update:
+        print("[check] to update: re-run the installer with --update-packs "
+              "(see the update path above)")
+    if n_fail:
+        print("[check] WARNING: some checks could not complete (offline?). "
+              "Re-run when the network is back.")
+    print("=" * 60)
+    return 1 if (n_update or n_fail) else 0
 
 
 def caplift_json(caplift, lms, *extra):
@@ -1354,6 +1553,15 @@ def main():
                          "wrapper (asks for confirmation on a TTY)")
     ap.add_argument("--yes", action="store_true",
                     help="with --uninstall: skip the confirmation prompt (for scripts)")
+    ap.add_argument("--check-updates", action="store_true",
+                    help="read-only version check: compare every locally "
+                         "installed pack against the upstream HuggingFace "
+                         "pack (manifest.json revision, with a content-hash "
+                         "fallback) and print up-to-date or update-available "
+                         "with the update path. Installs and writes nothing. "
+                         "Exit 0 when all installed packs are up-to-date, "
+                         "1 when an update is available or the check could "
+                         "not complete (offline)")
     ap.add_argument("--tui", action="store_true", help="launch the interactive TUI (tui.py)")
     args = ap.parse_args()
     if args.uninstall:
@@ -1361,6 +1569,8 @@ def main():
     if args.verify or args.fix:
         raise SystemExit(run_verify(model_key=args.model_key, env_file=args.env_file,
                                     fix=args.fix))
+    if args.check_updates:
+        raise SystemExit(run_check_updates(env_file=args.env_file))
     if args.tui:
         raise SystemExit(run_tui())
     raise SystemExit(run_install(

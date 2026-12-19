@@ -2464,6 +2464,134 @@ def t_batch():
             "conflict guard; --batch/--all-families in --help")
 
 
+# 39. Feature: pack version checking - detect newer template packs upstream.
+#     Hermetic: the hub dir is a sandbox temp dir and the network layer
+#     (http_get) is faked, so this check never touches the real network,
+#     LM Studio directory, or registry. The comparison itself is a pure
+#     function (compare_pack_versions), tested without any I/O.
+def t_pack_version_check():
+    import urllib.error
+    sys.path.insert(0, str(ROOT))
+    import caplift_setup as cs
+    for fn_name in ("compare_pack_versions", "run_check_updates"):
+        if getattr(cs, fn_name, None) is None:
+            raise AssertionError(f"{fn_name}() not implemented")
+    # --- pure: identical revision -> up-to-date
+    v, d = cs.compare_pack_versions({"revision": 3}, {"revision": 3})
+    assert v == "up-to-date", (v, d)
+    # --- pure: newer upstream revision -> update available
+    v, d = cs.compare_pack_versions({"revision": 2}, {"revision": 3})
+    assert v == "update-available" and "2" in d and "3" in d, (v, d)
+    # --- pure: local newer than upstream is NOT an update
+    v, d = cs.compare_pack_versions({"revision": 5}, {"revision": 3})
+    assert v == "up-to-date", (v, d)
+    # --- pure: missing revision -> content-hash fallback, then unknown
+    v, _ = cs.compare_pack_versions({"manifest_sha": "aa"}, {"manifest_sha": "aa"})
+    assert v == "up-to-date", v
+    v, _ = cs.compare_pack_versions({"manifest_sha": "aa"}, {"manifest_sha": "bb"})
+    assert v == "update-available", v
+    v, _ = cs.compare_pack_versions({}, {})
+    assert v == "unknown", v
+    # --- hermetic end-to-end: sandbox hub dir + faked network
+    real_hub, real_http = cs.HUB_MODELS, cs.http_get
+    saved_token = os.environ.pop("HF_TOKEN", None)
+    fail_network = False
+    with tempfile.TemporaryDirectory() as td:
+        hub = Path(td) / "hub" / "models"
+        fam2_dir = hub / "ponzles" / "qwen4-35b-a3b"
+        fam1_dir = hub / "ponzles" / "qwen3.8-27b"
+
+        def fake_http_get(url, token=None, as_bytes=True):
+            if fail_network:
+                raise urllib.error.URLError("simulated offline")
+            if url.endswith("manifest.json"):
+                return json.dumps({"type": "hub", "revision": 2}).encode("utf-8")
+            raise AssertionError(f"unexpected fetch: {url}")
+
+        def write_pack(d, revision):
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "manifest.json").write_text(
+                json.dumps({"type": "hub", "revision": revision}), encoding="utf-8")
+            (d / "model.yaml").write_text("model: fake\n", encoding="utf-8")
+
+        def snap():
+            return {str(p.relative_to(hub)): p.read_bytes()
+                    for p in sorted(hub.rglob("*")) if p.is_file()}
+
+        try:
+            cs.HUB_MODELS = hub
+            cs.http_get = fake_http_get
+            # --- run 1: fam2 local revision 1 vs upstream 2 -> update
+            #     offered with the update path; fam1 revision 2 == upstream
+            #     2 -> up-to-date; rc 1; nothing written
+            write_pack(fam2_dir, 1)
+            write_pack(fam1_dir, 2)
+            before = snap()
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_check_updates()
+            out = buf.getvalue()
+            assert rc == 1, f"expected rc 1 (update available), got {rc}\n{out}"
+            assert "UPDATE AVAILABLE" in out, out
+            assert "local revision 1, upstream revision 2" in out, out
+            assert "--update-packs" in out and "update path" in out, out
+            assert "qwen3.8-27b: up-to-date" in out, out
+            assert snap() == before, "check wrote files (must be read-only)"
+            # --- run 2: corrupt local manifest + missing local manifest are
+            #     handled gracefully: both UPDATE AVAILABLE, rc 1, no writes
+            (fam1_dir / "manifest.json").write_text("{not json", encoding="utf-8")
+            (fam2_dir / "manifest.json").unlink()
+            before = snap()
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_check_updates()
+            out = buf.getvalue()
+            assert rc == 1, f"expected rc 1, got {rc}\n{out}"
+            assert out.count("UPDATE AVAILABLE") >= 2, out
+            assert "missing or corrupt" in out, out
+            assert snap() == before, "check wrote files (must be read-only)"
+            # --- run 3: no packs installed -> clear message, rc 0
+            for d in (fam1_dir, fam2_dir):
+                for f in d.iterdir():
+                    f.unlink()
+                d.rmdir()
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_check_updates()
+            out = buf.getvalue()
+            assert rc == 0, f"expected rc 0 (nothing installed), got {rc}\n{out}"
+            assert "nothing to check" in out, out
+            # --- run 4: simulated network failure -> graceful WARNING,
+            #     rc 1, no crash, no partial writes
+            write_pack(fam1_dir, 2)
+            fail_network = True
+            before = snap()
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_check_updates()
+            out = buf.getvalue()
+            assert rc == 1, f"expected rc 1 (check failed), got {rc}\n{out}"
+            assert "WARNING" in out and "could not complete" in out, out
+            assert "nothing was changed" in out, out
+            assert snap() == before, "failed check wrote files"
+        finally:
+            cs.HUB_MODELS, cs.http_get = real_hub, real_http
+            if saved_token is not None:
+                os.environ["HF_TOKEN"] = saved_token
+    # --- CLI surface: --check-updates in --help
+    r = subprocess.run([sys.executable, str(SCRIPT), "--help"],
+                       capture_output=True, text=True, timeout=60,
+                       encoding="utf-8", errors="replace")
+    assert r.returncode == 0 and "--check-updates" in r.stdout, r.stdout[-200:]
+    return ("compare_pack_versions pure logic: identical revision "
+            "up-to-date, newer upstream revision update-available, newer "
+            "local not an update, hash fallback, unknown verdict; "
+            "hermetic run_check_updates: update offer text, up-to-date, "
+            "missing/corrupt local manifest graceful, simulated network "
+            "failure graceful WARNING, nothing-installed rc 0, read-only "
+            "(sandbox unchanged); --check-updates in --help")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -2510,6 +2638,7 @@ def main():
     check("tui-tracked-count", t_tui_tracked_count)
     check("uninstall-rollback", t_uninstall)
     check("batch-install", t_batch)
+    check("pack-version-check", t_pack_version_check)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
