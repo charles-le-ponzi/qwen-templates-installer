@@ -2,12 +2,14 @@
 
 ## STATUS
 
-- **Current score:** 100/100 (39/39 checks)
-- **Queue depth:** 1 (progress indicator 0 owner)
-- **Last round:** 32 (KEEP, commit 3414215 — version checking for template packs: --check-updates, compare_pack_versions, hermetic evaluator check 39; resume of stale round 31)
-- **Next job:** feature/UX: complete install progress indicator (queue top)
+- **Current score:** 100/100 (40/40 checks)
+- **Queue depth:** 4 (clean-machine verification 62, --json mode 53, offline resilience 46, README quickstart 44 — all scout)
+- **Last round:** 34 (KEEP, commit ce69912 — install progress indicator: in-frame step board for pack download/wrap/attach/verify, evaluator check 40; resume of stale round 33)
+- **Next job:** harden/install: clean-machine install verification (queue top)
 
 ## RECENT ACTIVITY
+
+- **2026-12-19 01:23 EST:** Fire. Health check: server up (port 2345, HTTP 200). Tick: NEXT-JOB (progress indicator, score 100). Round 33 stale, job re-queued; began round 34 with same intent/scope, popped queue. Worker delivered InstallProgress state machine + _ProgressTee + run_install_tracked + install_progress_screen in tui.py (caplift_setup.py untouched), evaluator check 40 (install-progress, hermetic), 6 new tests. Driver re-verified: SCORE 100 (40/40), pytest 10 passed, only scope files touched. Eval 100 → verdict KEEP (commit ce69912). Test file committed separately (precedent ce3a074). Outcome recorded. Queue was empty → scout wave queued 4 items (clean-machine verification, --json mode, offline resilience, README quickstart). Queue depth 4, loop will not idle.
 
 - **2026-12-18 23:35 EST:** Fire. Health check: server up (port 2345, PID 9584, HTTP 200). Tick: NEXT-JOB (version checking, score 100). Found round 31 stale with its work product already in the working tree (uncommitted, evaluator 39/39). Popped queue item, dispatched worker to review/verify — worker found no gaps (offline/corrupt-manifest/nothing-installed/read-only all correct, evaluator hermetic). Installed pytest in venv, suite 4/4. Round 31 eval refused (stale) → resumed as round 32 with same intent/scope. Eval 100 → verdict KEEP (commit 3414215). Chain stage re-queued the completed job by mistake; removed the duplicate. Outcome recorded in scout memory. Queue depth 1, loop will not idle.
 
@@ -19,6 +21,6 @@
 
 ## NOTES
 
-- Evaluator scores 100/100 with 39 checks (all passing).
-- tests/ directory exists with smoke tests (4/4 pass); pytest installed in the workdir venv.
-- All prior rounds' work is committed; working tree clean after round 32 ops commit.
+- Evaluator scores 100/100 with 40 checks (all passing).
+- tests/ directory exists with smoke + install-progress tests (10/10 pass); pytest installed in the workdir venv.
+- All prior rounds' work is committed; working tree clean after round 34 ops commit.

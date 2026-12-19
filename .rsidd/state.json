@@ -22,14 +22,43 @@
   "problems": [],
   "queue": [
     {
-      "job": "feature/UX: complete install progress indicator - round 27 was stale, finish the in-frame progress display for pack download/wrap/attach/verify steps",
+      "job": "harden/install: clean-machine install verification - hermetic end-to-end simulation of a fresh machine (sandboxed LM Studio config + caplift registry + hub cache) proving the full install path works from zero and every release stays installable and verifiable",
       "scope": [
-        "tui.py",
+        "tests/",
         ".rsidd/evaluate.py"
       ],
-      "source": "owner",
-      "score": 0,
-      "created": "2026-12-19T01:33:06.496028+00:00"
+      "source": "scout",
+      "score": 62.0,
+      "created": "2026-12-19T10:57:13.403359+00:00"
+    },
+    {
+      "job": "feature/install: --json output mode for scripts - machine-readable results for --verify, --fix, --check-updates, and batch install so automation and the TUI can consume one stable format",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py"
+      ],
+      "source": "scout",
+      "score": 53.0,
+      "created": "2026-12-19T10:57:13.403364+00:00"
+    },
+    {
+      "job": "harden/install: offline resilience for pack downloads - retry with backoff on transient network errors and a clear offline guidance message instead of a hard SystemExit",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py"
+      ],
+      "source": "scout",
+      "score": 46.0,
+      "created": "2026-12-19T10:57:13.403367+00:00"
+    },
+    {
+      "job": "polish/docs: clean-machine quickstart in README - exact steps from zero to working selector on a fresh LM Studio install, with the verify command as the proof step",
+      "scope": [
+        "README.md"
+      ],
+      "source": "scout",
+      "score": 44.0,
+      "created": "2026-12-19T10:57:13.403369+00:00"
     }
   ],
   "rounds": [
@@ -801,18 +830,66 @@
       "started_at": "2026-12-19T04:46:33.005858+00:00",
       "verified": [],
       "not_verified": []
+    },
+    {
+      "id": 33,
+      "kind": "build",
+      "job": "feature/UX: complete install progress indicator - round 27 was stale, finish the in-frame progress display for pack download/wrap/attach/verify steps",
+      "scope": [
+        "tui.py .rsidd/evaluate.py"
+      ],
+      "status": "stale",
+      "verdict": null,
+      "score": null,
+      "evals": null,
+      "commit": null,
+      "started_at": "2026-12-19T05:16:55.929984+00:00",
+      "verified": [],
+      "not_verified": []
+    },
+    {
+      "id": 34,
+      "kind": "build",
+      "job": "feature/UX: complete install progress indicator - round 27 was stale, finish the in-frame progress display for pack download/wrap/attach/verify steps",
+      "scope": [
+        "tui.py",
+        ".rsidd/evaluate.py"
+      ],
+      "status": "committed",
+      "verdict": "KEEP",
+      "score": 100.0,
+      "evals": {
+        "total": 100.0,
+        "target": 100.0,
+        "reached": true,
+        "timestamp": "2026-12-19T10:07:20+00:00",
+        "checks": [
+          {
+            "name": "theme_evaluator",
+            "weight": 100.0,
+            "passed": true,
+            "exit_code": 0,
+            "timed_out": false,
+            "output": "tach/verify), wrap-fail, attach-WARNING visible at rc 0, no-wrap/no-attach/dry-run skipped, summary verdict; run_install_tracked: rc + kwargs pass-through, zero raw-output leaks, per-step status glyphs in-frame (running seen live), partial writes buffered; SystemExit/exception -> failed step + in-frame error, no crash; final screen summary in-frame + inline error slot; tee passthrough; _run wiring; <=100 cols\n============================================================\nSCORE: 100 (40/40 checks)\n"
+          }
+        ]
+      },
+      "commit": "ce69912c98655edd232c2f996394aac472b2e441",
+      "started_at": "2026-12-19T06:29:18.843118+00:00",
+      "verified": [],
+      "not_verified": []
     }
   ],
   "runs": {
-    "52064": {
-      "pid": 52064,
-      "heartbeat": "2026-12-19T04:46:33.005864+00:00",
-      "task_id": "round-32",
-      "round": 32
+    "2848": {
+      "pid": 2848,
+      "heartbeat": "2026-12-19T06:29:18.843127+00:00",
+      "task_id": "round-34",
+      "round": 34
     }
   },
   "scout": {
-    "last_run": "2026-12-19T00:54:02.434165+00:00",
+    "last_run": "2026-12-19T10:57:13.403371+00:00",
     "strategies_tried": [
       {
         "strategy": "grow",
@@ -825,46 +902,55 @@
           "feature/install: batch install mode - install multiple template packs in one run with progress tracking",
           "harden/install: add version checking for template packs - detect when new template versions are available and offer update"
         ]
+      },
+      {
+        "strategy": "grow",
+        "round": null,
+        "verdict": null,
+        "at": "2026-12-19T10:57:13.403184+00:00",
+        "jobs": [
+          "harden/install: clean-machine install verification - hermetic end-to-end simulation of a fresh machine (sandboxed LM Studio config + caplift registry + hub cache) proving the full install path works from zero and every release stays installable and verifiable",
+          "feature/install: --json output mode for scripts - machine-readable results for --verify, --fix, --check-updates, and batch install so automation and the TUI can consume one stable format",
+          "harden/install: offline resilience for pack downloads - retry with backoff on transient network errors and a clear offline guidance message instead of a hard SystemExit",
+          "polish/docs: clean-machine quickstart in README - exact steps from zero to working selector on a fresh LM Studio install, with the verify command as the proof step"
+        ]
       }
     ],
     "current_strategy": "grow",
     "candidates": [
       {
-        "job": "feature/UX: complete install progress indicator - round 27 was stale, finish the in-frame progress display for pack download/wrap/attach/verify steps",
+        "job": "harden/install: clean-machine install verification - hermetic end-to-end simulation of a fresh machine (sandboxed LM Studio config + caplift registry + hub cache) proving the full install path works from zero and every release stays installable and verifiable",
         "scope": [
-          "tui.py",
+          "tests/",
           ".rsidd/evaluate.py"
         ],
-        "score": 54.0,
+        "score": 62.0,
         "queued": true
       },
       {
-        "job": "feature/install: add uninstall/rollback capability - remove installed templates and restore original LM Studio config",
+        "job": "feature/install: --json output mode for scripts - machine-readable results for --verify, --fix, --check-updates, and batch install so automation and the TUI can consume one stable format",
         "scope": [
           "caplift_setup.py",
-          ".rsidd/evaluate.py",
+          ".rsidd/evaluate.py"
+        ],
+        "score": 53.0,
+        "queued": true
+      },
+      {
+        "job": "harden/install: offline resilience for pack downloads - retry with backoff on transient network errors and a clear offline guidance message instead of a hard SystemExit",
+        "scope": [
+          "caplift_setup.py",
+          ".rsidd/evaluate.py"
+        ],
+        "score": 46.0,
+        "queued": true
+      },
+      {
+        "job": "polish/docs: clean-machine quickstart in README - exact steps from zero to working selector on a fresh LM Studio install, with the verify command as the proof step",
+        "scope": [
           "README.md"
         ],
-        "score": 39.0,
-        "queued": true
-      },
-      {
-        "job": "feature/install: batch install mode - install multiple template packs in one run with progress tracking",
-        "scope": [
-          "caplift_setup.py",
-          "tui.py",
-          ".rsidd/evaluate.py"
-        ],
-        "score": 26.0,
-        "queued": true
-      },
-      {
-        "job": "harden/install: add version checking for template packs - detect when new template versions are available and offer update",
-        "scope": [
-          "caplift_setup.py",
-          ".rsidd/evaluate.py"
-        ],
-        "score": 17.0,
+        "score": 44.0,
         "queued": true
       }
     ],
@@ -887,6 +973,12 @@
         "verdict": "KEEP",
         "note": "version checking for template packs: --check-updates, compare_pack_versions, hermetic evaluator check; resumed stale round 31",
         "at": "2026-12-19T04:47:29.821915+00:00"
+      },
+      {
+        "round": 34,
+        "verdict": "KEEP",
+        "note": "install progress indicator: in-frame step board (download/wrap/attach/verify), hermetic evaluator check 40, pytest 10 passed",
+        "at": "2026-12-19T10:32:46.731168+00:00"
       }
     ]
   },
