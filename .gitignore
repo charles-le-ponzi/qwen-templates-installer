@@ -1,3 +1,5 @@
 __pycache__/
 *.pyc
 .rsidd/rounds/
+*.bak
+*.v2bak
