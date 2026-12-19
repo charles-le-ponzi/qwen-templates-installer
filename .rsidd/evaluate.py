@@ -2592,6 +2592,263 @@ def t_pack_version_check():
             "(sandbox unchanged); --check-updates in --help")
 
 
+# 40. Feature: install progress indicator (round 034). The TUI install path
+#     renders an in-frame step board (pack download / wrap / attach / verify)
+#     with running/ok/failed/skipped statuses instead of streaming raw
+#     caplift output mid-frame; the final result summary stays in-frame.
+#     Hermetic: cs.run_install is replaced by fakes that emit the real
+#     marker lines; no network, no caplift, no LM Studio. Harness mirrors
+#     t_tui_verify_entry: fake out/clear/read_key/input; clear() delimits
+#     frames; every drawn line must stay <= 100 cols.
+def t_install_progress():
+    sys.path.insert(0, str(ROOT))
+    import themes as T
+    import tui
+    import caplift_setup as cs
+    for name in ("InstallProgress", "run_install_tracked",
+                 "install_progress_screen", "progress_body",
+                 "install_summary_lines"):
+        if getattr(tui, name, None) is None:
+            raise AssertionError(f"tui.{name} not implemented")
+    tui.init_theme("sakura", no_color=True)  # deterministic plain mode
+    orig_out, orig_clear = tui.out, tui.clear
+    frames, cur, all_lines = [], [], []
+
+    def flush():
+        if cur:
+            frames.append(list(cur))
+            all_lines.extend(cur)
+            cur.clear()
+
+    def fake_out(line=""):
+        cur.append(line)
+
+    def fake_clear():
+        flush()
+
+    def in_panel(frame, needle, label):
+        hits = [ln for ln in frame if needle in ln]
+        assert hits, f"{label}: {needle!r} never rendered"
+        assert any("\u2502" in ln for ln in hits), \
+            f"{label}: {needle!r} not inside panel body lines"
+
+    setattr(tui, "out", fake_out)
+    setattr(tui, "clear", fake_clear)
+    real_install = cs.run_install
+    try:
+        # --- A: pure state machine. Real run order (verify precedes
+        #     attach) must still land every step on its own status.
+        p = tui.InstallProgress()
+        for ln in ("[pack] model.yaml -> hub", "[jinja] -> caplift/x.jinja",
+                   "[wrap] running: caplift wrap local/q4",
+                   "[verify] wrapper: local/w4 | customFields blocks: 1",
+                   "[verify] OK",
+                   "[attach] OK: llm.load.promptTemplate verified -> cfg"):
+            p.observe(ln)
+        p.finish(0)
+        assert p.status == {"packs": "ok", "wrap": "ok", "attach": "ok",
+                            "verify": "ok"}, f"A: {p.status}"
+        # wrap failure: rc 1 fails the running step, earlier steps stay ok
+        p2 = tui.InstallProgress()
+        for ln in ("[pack] a -> x", "[wrap] running: x",
+                   "ERROR: wrap failed (see output above)"):
+            p2.observe(ln)
+        p2.finish(1)
+        assert p2.status["wrap"] == "failed" and p2.status["packs"] == "ok", \
+            f"A: {p2.status}"
+        # attach WARNING is visible even when the install itself exits 0
+        p3 = tui.InstallProgress()
+        for ln in ("[pack] a -> x", "[wrap] running: x", "[verify] OK",
+                   "[attach] WARNING: no wrapper found"):
+            p3.observe(ln)
+        p3.finish(0)
+        assert p3.status["attach"] == "failed", f"A: {p3.status}"
+        # --no-wrap / --no-attach / dry-run render as skipped, never failed
+        p4 = tui.InstallProgress()
+        for ln in ("[pack] a -> x", "[no-wrap] packs + jinja installed; wrap skipped."):
+            p4.observe(ln)
+        p4.finish(0)
+        assert p4.status["wrap"] == "skipped" and p4.status["packs"] == "ok", \
+            f"A: {p4.status}"
+        p5 = tui.InstallProgress()
+        p5.observe("[dry-run] would: download missing packs")
+        p5.finish(0)
+        assert all(v == "skipped" for v in p5.status.values()), f"A: {p5.status}"
+        # summary lines: verdict first, failure detail kept in-frame
+        s = tui.install_summary_lines(p2, 1, ["ERROR: wrap failed"])
+        assert "failed" in s[0] and any("ERROR" in x for x in s), f"A: {s}"
+        assert tui.install_summary_lines(p, 0, [])[0] == \
+            "Install done - exit code 0."
+        # --- B: tracked run renders each step in-frame with a status, and
+        #     raw caplift output never leaks to the main buffer or the frame.
+        frames.clear(); cur.clear(); all_lines.clear()
+        seen = []
+
+        def fake_ok(**kw):
+            seen.append(kw)
+            print("[lms] fake-lms")
+            print("[pack] model.yaml -> hub")
+            print("[jinja] -> caplift/x.jinja")
+            sys.stdout.write("[wrap] running: caplift wrap ")
+            sys.stdout.write("local/q4\n")  # partial write: tee must buffer
+            print("[verify] OK")
+            print("[attach] OK: verified -> cfg")
+            print(" DONE - final steps:")
+            return 0
+
+        cs.run_install = fake_ok
+        leak = io.StringIO()
+        with contextlib.redirect_stdout(leak):
+            rc, prog, outl, err = tui.run_install_tracked(
+                family="2", model_key="local/q4")
+        assert rc == 0 and err is None, f"B: rc {rc} err {err}"
+        assert seen and seen[0]["model_key"] == "local/q4", f"B: {seen}"
+        assert leak.getvalue() == "", \
+            f"B: raw output leaked to the main buffer: {leak.getvalue()[:200]!r}"
+        assert prog.status["wrap"] == "ok", f"B: {prog.status}"
+        flush()
+        assert frames, "B: no frame drawn during the tracked install"
+        for label in ("pack download", "wrap", "attach", "verify"):
+            hits = [ln for ln in all_lines if label in ln]
+            assert hits, f"B: step {label!r} never rendered"
+            assert any(any(g in ln for g, _ in tui._STEP_MARKS.values())
+                       for ln in hits), f"B: step {label!r} has no status glyph"
+        joined = "\n".join(all_lines)
+        assert "[lms] fake-lms" not in joined, "B: raw line drawn in-frame"
+        assert " DONE - final steps:" not in joined, "B: raw banner in frame"
+        assert any(tui._STEP_MARKS["running"][0] in ln and "wrap" in ln
+                   for ln in all_lines), "B: wrap never shown running live"
+        # --- C: SystemExit (pack download failure) -> failed step + error
+        #     text in-frame, TUI keeps running (no crash).
+        def fake_exit(**kw):
+            print("[pack] model.yaml -> hub")
+            raise SystemExit("ERROR downloading manifest.json: HTTP 404")
+
+        cs.run_install = fake_exit
+        frames.clear(); cur.clear(); all_lines.clear()
+        leak = io.StringIO()
+        with contextlib.redirect_stdout(leak):
+            rc2, prog2, outl2, err2 = tui.run_install_tracked(
+                family="2", model_key="local/q4")
+        assert rc2 == 1, f"C: rc {rc2}"
+        assert err2 and "HTTP 404" in err2, f"C: {err2!r}"
+        assert prog2.status["packs"] == "failed", f"C: {prog2.status}"
+        assert leak.getvalue() == "", f"C: leak {leak.getvalue()[:200]!r}"
+        keys = iter(["q"])
+        setattr(tui, "read_key", lambda: next(keys))
+        tui.install_progress_screen(prog2, rc2, outl2, err2, arrows=True)
+        flush()
+        assert frames, "C: final screen drew nothing"
+        final = frames[-1]  # last frame = the summary screen (tracked run
+        # drew its own live-board frames before it)
+        in_panel(final, "Install failed - exit code 1.", "C")
+        in_panel(final, "HTTP 404", "C")
+        fail_glyph = tui._STEP_MARKS["failed"][0]
+        assert any(fail_glyph in ln and "pack download" in ln
+                   for ln in all_lines), "C: failed step not visible"
+        # --- D: unexpected exception -> rc 1 + error text, never a crash
+        def fake_boom(**kw):
+            raise RuntimeError("disk on fire")
+
+        cs.run_install = fake_boom
+        rc3, prog3, outl3, err3 = tui.run_install_tracked(family="2", model_key="x")
+        assert rc3 == 1 and "disk on fire" in (err3 or ""), f"D: {rc3} {err3!r}"
+        # --- D2: the wrap-retry prompt stays visible: the input shim draws
+        # it on the real stream (sys.__stdout__, swapped here so the
+        # evaluator's own output stays clean), reads the answer, and the
+        # shim is restored afterwards.
+        import builtins
+        real_builtin_input = builtins.input
+
+        def fake_prompt(**kw):
+            print("[wrap] running: x")
+            ans = input("retry with --force? [y/N]: ")
+            print("[wrap] not retrying." if ans != "y" else "[wrap] retrying.")
+            return 1
+
+        cs.run_install = fake_prompt
+        fake_stdout = io.StringIO()
+        real_py_stdout, real_stdin = sys.__stdout__, sys.stdin
+        sys.__stdout__ = fake_stdout
+        sys.stdin = io.StringIO("n\n")
+        try:
+            rc4, prog4, outl4, err4 = tui.run_install_tracked(family="2",
+                                                              model_key="x")
+        finally:
+            sys.__stdout__, sys.stdin = real_py_stdout, real_stdin
+        assert "retry with --force?" in fake_stdout.getvalue(), \
+            f"D2: prompt invisible: {fake_stdout.getvalue()!r}"
+        assert builtins.input is real_builtin_input, "D2: input shim leaked"
+        assert rc4 == 1 and prog4.status["wrap"] == "failed", f"D2: {rc4} {prog4.status}"
+        # --- E: final screen: summary in-frame; number mode invalid input
+        #     -> inline error, constant panel height, then closes.
+        frames.clear(); cur.clear(); all_lines.clear()
+        keys = iter(["q"])
+        setattr(tui, "read_key", lambda: next(keys))
+        tui.install_progress_screen(prog3, rc3, outl3, err3, arrows=True)
+        flush()
+        in_panel(frames[0], "Install failed - exit code 1.", "E")
+        in_panel(frames[0], "disk on fire", "E")
+        frames.clear(); cur.clear(); all_lines.clear()
+        inputs = iter(["zzz", ""])
+        setattr(tui, "input", lambda prompt="": next(inputs))
+        tui.install_progress_screen(prog3, rc3, outl3, err3, arrows=False)
+        flush()
+        assert len(frames) == 2, f"E: expected 2 frames, got {len(frames)}"
+        assert len(frames[0]) == len(frames[1]), \
+            "E: panel height changed on invalid input"
+        assert any("invalid choice" in ln for ln in all_lines), \
+            "E: no inline error rendered"
+        # --- F: tee passthrough: repaint writes reach the real stream,
+        #     install writes never do, callback output is not re-parsed.
+        real_buf = io.StringIO()
+        prog4 = tui.InstallProgress()
+        sink4 = []
+
+        def frame_cb():
+            print("FRAME-LINE")  # goes through sys.stdout == the tee
+
+        tee = tui._ProgressTee(prog4, sink4, frame_cb, real=real_buf)
+        with contextlib.redirect_stdout(tee):
+            print("hello raw")
+            assert real_buf.getvalue() == "", "F: install output reached real stream"
+            print("[pack] model.yaml -> x")
+        assert real_buf.getvalue() == "FRAME-LINE\n", repr(real_buf.getvalue())
+        assert prog4.status["packs"] == "running", f"F: {prog4.status}"
+        assert "FRAME-LINE" not in sink4, "F: callback output re-parsed"
+        # --- G: _run wires the board in and no longer streams raw output
+        import inspect
+        src = inspect.getsource(tui._run)
+        assert "run_install_tracked(" in src and \
+            "install_progress_screen(" in src, \
+            "G: _run() does not wire the progress board"
+        assert 'print("=" * WIDTH)' not in src, \
+            "G: _run() still streams raw output mid-frame"
+        # --- width cap: every drawn line (all scenarios) <= 100 cols
+        flush()
+        for ln in all_lines:
+            if T.visible_width(ln) > 100:
+                raise AssertionError(f"frame line > 100 cols: {ln[:60]!r}")
+    finally:
+        setattr(tui, "out", orig_out)
+        setattr(tui, "clear", orig_clear)
+        cs.run_install = real_install
+        tui.LAST_ERROR = None
+        for attr in ("input", "read_key"):
+            try:
+                delattr(tui, attr)
+            except AttributeError:
+                pass
+    return ("InstallProgress: real-order statuses (packs/wrap/attach/verify), "
+            "wrap-fail, attach-WARNING visible at rc 0, no-wrap/no-attach/"
+            "dry-run skipped, summary verdict; run_install_tracked: rc + kwargs "
+            "pass-through, zero raw-output leaks, per-step status glyphs "
+            "in-frame (running seen live), partial writes buffered; "
+            "SystemExit/exception -> failed step + in-frame error, no crash; "
+            "final screen summary in-frame + inline error slot; tee "
+            "passthrough; _run wiring; <=100 cols")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -2639,6 +2896,7 @@ def main():
     check("uninstall-rollback", t_uninstall)
     check("batch-install", t_batch)
     check("pack-version-check", t_pack_version_check)
+    check("install-progress", t_install_progress)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

@@ -12,7 +12,11 @@ Flow:
   2. Pick a model from the live caplift list for that family
      (unwrapped models + already-wrapped ones, marked).
   3. Toggle options (dry-run / no-wrap / no-attach / force-wrap / update-packs).
-  4. Confirm, then run the install (caplift_setup.run_install) and show output.
+  4. Confirm, then run the install (caplift_setup.run_install) behind an
+     in-frame progress board: pack download / wrap / attach / verify, each
+     step showing running/ok/failed (round 034). Raw caplift output is
+     captured, never streamed mid-frame; the final result summary renders
+     in-frame.
 
 Run directly:  python tui.py [--no-arrows] [--theme NAME] [--no-color]
 Or via the installer:  python caplift_setup.py --tui
@@ -656,6 +660,334 @@ def theme_picker(arrows):
                           f"type 1-{len(names)}, or q to cancel")
 
 
+# --- install progress indicator (round 034) ---------------------------------
+# The install path used to stream raw caplift output mid-frame (print("=")
+# banners + every [pack]/[wrap]/[attach]/[verify] line). Round 034 replaces
+# that with an in-frame step-by-step progress board: pack download -> wrap ->
+# attach -> verify, each row showing running/ok/failed/skipped. The install
+# itself still runs through caplift_setup.run_install() UNCHANGED; a line tee
+# (contextlib.redirect_stdout) captures its output, feeds each line to
+# InstallProgress (a pure state machine), and repaints the board whenever a
+# status changes. Raw lines never reach the screen mid-run; the captured text
+# backs the in-frame final summary. A failing step is always visible, and a
+# SystemExit from run_install (e.g. a pack download error) becomes a failed
+# step + summary line instead of a crash.
+
+INSTALL_STEPS = [
+    ("packs", "pack download"),
+    ("wrap", "wrap"),
+    ("attach", "attach"),
+    ("verify", "verify"),
+]
+
+# Output-line prefix -> step key (first match wins).
+_STEP_MARKERS = [
+    ("[pack]", "packs"),
+    ("[jinja]", "packs"),
+    ("[caplift]", "packs"),
+    ("[wrap]", "wrap"),
+    ("[attach]", "attach"),
+    ("[verify]", "verify"),
+]
+
+# status -> (glyph, theme role)
+_STEP_MARKS = {
+    "pending": ("[--]", "muted"),
+    "running": ("[>>]", "accent"),
+    "ok": ("[ok]", "success"),
+    "failed": ("[xx]", "error"),
+    "skipped": ("[skip]", "muted"),
+}
+
+
+class InstallProgress:
+    """Pure-logic install step tracker (round 034). No I/O, never raises.
+
+    Feed it the output lines of caplift_setup.run_install() with observe();
+    it keeps one status per step -- pending / running / ok / failed /
+    skipped -- and returns True whenever the board changed, so the caller
+    can repaint. finish(rc) applies the exit code: rc 0 closes running
+    steps as ok and pending steps as skipped; a non-zero rc fails the
+    running step(s)."""
+
+    def __init__(self):
+        self.status = {key: "pending" for key, _ in INSTALL_STEPS}
+        self.lines = 0  # complete lines fed so far (redraw throttle)
+
+    def observe(self, line):
+        """Feed one output line. Returns True if a status changed."""
+        changed = False
+        # The --no-wrap option is an explicit decision, not a run.
+        if "[no-wrap]" in line and self.status["wrap"] == "pending":
+            self.status["wrap"] = "skipped"
+            changed = True
+        step = None
+        for prefix, key in _STEP_MARKERS:
+            if line.startswith(prefix):
+                step = key
+                break
+        if step is None:
+            return changed
+        if self.status[step] == "pending":
+            self.status[step] = "running"
+            changed = True
+            # A later step starting closes earlier running steps. (The
+            # display order is fixed; the real run order may differ --
+            # verify_wrapper() runs before attach -- so each row keeps
+            # its own status and the board never lies about a step.)
+            order = [k for k, _ in INSTALL_STEPS]
+            for j, key in enumerate(order):
+                if j < order.index(step) and self.status[key] == "running":
+                    self.status[key] = "ok"
+                    changed = True
+        # Explicit results carried inside the line.
+        if "[attach] OK:" in line and self.status["attach"] != "ok":
+            self.status["attach"] = "ok"
+            changed = True
+        elif "[attach] WARNING" in line and self.status["attach"] != "failed":
+            self.status["attach"] = "failed"
+            changed = True
+        elif "[attach] skipped" in line and self.status["attach"] != "skipped":
+            self.status["attach"] = "skipped"
+            changed = True
+        if "[verify] OK" in line and self.status["verify"] != "ok":
+            self.status["verify"] = "ok"
+            changed = True
+        elif "[verify] WARNING" in line and self.status["verify"] != "failed":
+            self.status["verify"] = "failed"
+            changed = True
+        elif "skipping" in line and self.status["verify"] == "running":
+            self.status["verify"] = "skipped"
+            changed = True
+        if "ERROR" in line and self.status[step] == "running":
+            self.status[step] = "failed"
+            changed = True
+        return changed
+
+    def finish(self, rc):
+        """Apply the exit code to the board. Returns True if changed."""
+        changed = False
+        for key, _ in INSTALL_STEPS:
+            if rc == 0:
+                if self.status[key] == "running":
+                    self.status[key] = "ok"
+                    changed = True
+                elif self.status[key] == "pending":
+                    self.status[key] = "skipped"
+                    changed = True
+            elif self.status[key] == "running":
+                self.status[key] = "failed"
+                changed = True
+        return changed
+
+
+def progress_body(prog):
+    """The progress panel body: one status row per step. Pure rendering
+    (uses the module RENDERER), never raises. Exactly len(INSTALL_STEPS)
+    lines, so the frame height never shifts while the install runs. Raw
+    caplift output is never drawn here -- the board shows statuses only;
+    failure details live in the final summary (install_summary_lines)."""
+    body = []
+    for i, (key, label) in enumerate(INSTALL_STEPS, 1):
+        glyph, role = _STEP_MARKS[prog.status[key]]
+        body.append(RENDERER.role(role, "  %s %d. %s" % (glyph, i, label)))
+    return body
+
+
+def install_summary_lines(prog, rc, out_lines, error=None):
+    """Plain-text lines for the in-frame final summary. Pure logic,
+    never raises. First line: the verdict. Then up to 3 captured
+    ERROR/WARNING lines (or the SystemExit/exception text), each clipped."""
+    lines = []
+    if rc == 0:
+        lines.append("Install done - exit code 0.")
+    else:
+        lines.append("Install failed - exit code %s." % rc)
+    notes = []
+    if error:
+        notes.append(str(error))
+    for ln in out_lines:
+        if "ERROR" in ln or "WARNING" in ln:
+            notes.append(ln.strip())
+        if len(notes) >= 3:
+            break
+    for n in notes[:3]:
+        lines.append(T.clip(n, WIDTH - 6))
+    return lines
+
+
+class _ProgressTee:
+    """Line tee for contextlib.redirect_stdout (round 034).
+
+    Every complete line is fed to the progress tracker and kept in the
+    sink list; nothing is written through -- the board replaces the raw
+    stream. EXCEPTION: while the repaint callback runs, writes are passed
+    through to the real stream, so the frame drawn by on_change() reaches
+    the screen instead of being swallowed by its own tee (single-threaded
+    TUI; the flag is scoped to the callback). flush()/isatty() delegate to
+    the real stream so run_install's guards stay happy. A repaint that
+    raises is swallowed: a broken redraw must never kill the install."""
+
+    def __init__(self, prog, sink, on_change, real=None):
+        self.prog = prog
+        self.sink = sink
+        self.on_change = on_change
+        self._real = real
+        self._buf = ""
+        self._passthrough = False
+
+    def write(self, s):
+        if self._passthrough:
+            # Frame output during the repaint callback: straight to the
+            # real stream, never parsed or swallowed.
+            if self._real is not None:
+                try:
+                    self._real.write(s)
+                    return len(s)
+                except Exception:
+                    return 0
+            return 0
+        if not isinstance(s, str):
+            return 0
+        parts = (self._buf + s).split("\n")
+        self._buf = parts.pop()
+        for part in parts:
+            self.sink.append(part)
+            self.prog.lines += 1
+            if self.prog.observe(part):
+                self._passthrough = True
+                try:
+                    self.on_change()
+                except Exception:
+                    pass
+                finally:
+                    self._passthrough = False
+        return len(s)
+
+    def flush(self):
+        if self._real is not None:
+            try:
+                self._real.flush()
+            except Exception:
+                pass
+
+    def isatty(self):
+        try:
+            return bool(self._real is not None and self._real.isatty())
+        except Exception:
+            return False
+
+
+def run_install_tracked(**kwargs):
+    """Run caplift_setup.run_install() with the progress board (round 034).
+
+    Returns (rc, prog, out_lines, error). The install's stdout is captured
+    line by line: every line updates InstallProgress and the board repaints
+    on each status change; raw lines never reach the screen. SystemExit
+    (e.g. a pack download error) and unexpected exceptions become error
+    text + a failed step, never a crash. The final frame is drawn by the
+    caller (install_progress_screen)."""
+    import contextlib
+    prog = InstallProgress()
+    out_lines = []
+    error = None
+    # Same stdout encoding guard run_install() applies to its own stream:
+    # non-ASCII model paths must never crash the frame output.
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+    def repaint():
+        clear()
+        for ln in header_lines():
+            out(ln)
+        out()
+        body = progress_body(prog)
+        for ln in T.panel("Install progress", body, THEME, WIDTH, RENDERER):
+            out(ln)
+        out(status("install running", "pack download - wrap - attach - verify"))
+
+    tee = _ProgressTee(prog, out_lines, repaint, real=sys.stdout)
+    # run_install() may offer an interactive retry on a failed wrap
+    # (input("retry with --force? ...")). The tee swallows sys.stdout, so
+    # the prompt would be invisible while input() blocks. Shim: draw the
+    # prompt on the real stream first, then read the answer without one.
+    import builtins
+    real_input = builtins.input
+
+    def input_shim(prompt="", *a, **kw):
+        if prompt:
+            try:
+                real = sys.__stdout__
+                if real is not None:
+                    real.write(prompt)
+                    real.flush()
+            except Exception:
+                pass
+            return real_input(*a, **kw)
+        return real_input(*a, **kw)
+
+    builtins.input = input_shim
+    try:
+        try:
+            with contextlib.redirect_stdout(tee):
+                rc = cs.run_install(**kwargs)
+        except SystemExit as e:
+            if e.code is None:
+                rc, error = 1, "install stopped"
+            elif isinstance(e.code, int):
+                rc = e.code
+                error = None if rc == 0 else "install exited with code %d" % rc
+            else:
+                rc, error = 1, str(e.code)
+        except Exception as e:  # noqa: BLE001 - a broken install must not crash the TUI
+            rc = 1
+            error = "%s: %s" % (type(e).__name__, e)
+    finally:
+        builtins.input = real_input  # never leak the shim past the install
+    prog.finish(rc)
+    repaint()  # final live board (finish() may have changed statuses)
+    return rc, prog, out_lines, error
+
+
+def install_progress_screen(prog, rc, out_lines, error=None, arrows=True):
+    """Final in-frame install summary: the step board with final statuses
+    plus the summary lines, one keypress to close. Arrow mode: q/Esc/Enter/
+    space closes. Number mode: Enter/n/empty or q closes; anything else
+    sets LAST_ERROR, rendered in the always-reserved error slot (same
+    constant-height contract as select()). Never raises."""
+    global LAST_ERROR
+    LAST_ERROR = None
+    while True:
+        clear()
+        for ln in header_lines():
+            out(ln)
+        out()
+        body = progress_body(prog)
+        summary = install_summary_lines(prog, rc, out_lines, error)
+        body.append("")
+        for ln in summary:
+            body.append(RENDERER.role("text", "  " + ln))
+        body = body + error_lines()
+        for ln in T.panel("Install progress - done", body, THEME, WIDTH, RENDERER):
+            out(ln)
+        if arrows:
+            out(status("install finished", "q / Esc / Enter to close"))
+            key = read_key()
+            if key in ("q", "esc", "enter", "space"):
+                return
+        else:
+            out(status("number mode", "Enter or q to close"))
+            try:
+                choice = input("press Enter or q to close: ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                return
+            if choice in ("", "n", "q"):
+                return
+            LAST_ERROR = f"invalid choice: {choice!r} - press Enter or q to close"
+
+
 # --- verify / repair entry point (round 025) --------------------------------
 # The TUI front door (install-caplift.bat launches tui.py directly) exposes
 # the CLI --verify / --verify --fix passes as menu actions. The pass runs
@@ -1011,16 +1343,18 @@ def _run(arrows):
     if go not in ("", "y", "yes"):
         return 0, ["cancelled."]
 
-    # Run (this section streams caplift output directly, inside the TUI;
-    # the Done line is deferred to post-TUI output after leave_screen())
-    print()
-    print("=" * WIDTH)
-    rc = cs.run_install(
+    # Run (round 034): caplift_setup.run_install() runs behind the
+    # in-frame progress board -- pack download / wrap / attach / verify,
+    # each row showing running/ok/failed. Raw caplift output is captured,
+    # never streamed mid-frame; the final result summary renders in-frame
+    # (install_progress_screen), and the Done line is deferred to post-TUI
+    # output after leave_screen().
+    rc, prog, out_lines, error = run_install_tracked(
         family=fam_key, model_key=model_key,
         dry_run=opts["dry_run"], no_wrap=opts["no_wrap"],
         no_attach=opts["no_attach"], update_packs=opts["update_packs"],
         force_wrap=opts["force_wrap"], verbose=True)
-    print("=" * WIDTH)
+    install_progress_screen(prog, rc, out_lines, error, arrows=arrows)
     post.append(f"\nDone (exit code {rc}). Restart LM Studio and select the wrapper.")
     return rc, post
 
