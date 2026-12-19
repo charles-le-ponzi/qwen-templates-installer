@@ -305,6 +305,47 @@ def attach_template(cfg_root, model_key, jinja_path):
     return str(cfg_path)
 
 
+def detach_template(cfg_root, model_key):
+    """Remove the llm.load.promptTemplate field attach_template() added.
+
+    Pure inverse of attach_template(): deletes only the installer's field
+    from <cfg_root>/<owner>/<name>.json and keeps every other field. Never
+    raises and never creates files. Returns True when the field was removed
+    and the config rewritten, False when there was nothing to remove
+    (config missing/unreadable/corrupt, no promptTemplate field) or the
+    rewrite failed. Idempotent: a second call is a safe no-op.
+    """
+    if '/' in model_key:
+        owner, name = model_key.split('/', 1)
+    else:
+        # Same fallback as attach_template(): entire key under 'local'
+        owner, name = 'local', model_key
+    cfg_path = Path(cfg_root) / owner / f"{name}.json"
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError):
+        # Missing or corrupt: nothing the installer added remains here.
+        return False
+    if not isinstance(cfg, dict):
+        return False
+    try:
+        fields = cfg.get("load", {}).get("fields")
+    except AttributeError:
+        return False
+    if not isinstance(fields, list):
+        return False
+    kept = [f for f in fields
+            if not (isinstance(f, dict) and f.get("key") == "llm.load.promptTemplate")]
+    if len(kept) == len(fields):
+        return False  # field not present: nothing to remove
+    cfg["load"]["fields"] = kept
+    try:
+        cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding='utf-8')
+    except OSError:
+        return False
+    return True
+
+
 def lookup_wrapper_key(model_key):
     """Find the wrapperModelId for a target modelKey in the caplift registry.
 
@@ -685,6 +726,161 @@ def run_verify(model_key=None, env_file=None, fix=False):
     return 0 if still == 0 else 1
 
 
+def _prompttemplate_present(cfg_path):
+    """True when the config file parses and still has a promptTemplate field."""
+    try:
+        data = json.loads(Path(cfg_path).read_text(encoding="utf-8"))
+        fields = data.get("load", {}).get("fields", [])
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return False
+    if not isinstance(fields, list):
+        return False
+    return any(isinstance(f, dict) and f.get("key") == "llm.load.promptTemplate"
+               for f in fields)
+
+
+def _registry_remove(model_keys):
+    """Drop registry entries whose modelKey is in model_keys.
+
+    Returns (removed_count, error|None). Never raises; preserves every
+    other top-level registry key. A missing registry counts as removed=0
+    with no error (nothing tracked = nothing to clean).
+    """
+    try:
+        reg = json.loads(CAPLIFT_REGISTRY.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return 0, None
+    except (OSError, json.JSONDecodeError) as e:
+        return 0, f"registry unreadable ({e})"
+    if not isinstance(reg, dict):
+        return 0, "registry is not a JSON object"
+    entries = reg.get("wrappedModels", [])
+    if not isinstance(entries, list):
+        return 0, "registry wrappedModels is not a list"
+    keys = set(model_keys)
+    kept = [w for w in entries if w.get("modelKey") not in keys]
+    removed = len(entries) - len(kept)
+    if removed:
+        reg["wrappedModels"] = kept
+        try:
+            CAPLIFT_REGISTRY.write_text(
+                json.dumps(reg, indent=2, ensure_ascii=False), encoding="utf-8")
+        except OSError as e:
+            return 0, f"could not rewrite registry ({e})"
+    return removed, None
+
+
+def run_uninstall(model_key=None, assume_yes=False):
+    """Uninstall mode: remove the attached templates, install nothing.
+
+    Detaches the llm.load.promptTemplate field the installer added from
+    each wrapper's LM Studio config (detach_template(): other fields kept)
+    and cleans the uninstalled wrappers' entries from the caplift registry.
+    With model_key=None every tracked wrapper is uninstalled (asks for
+    confirmation on a TTY unless assume_yes; proceeds non-interactively so
+    scripts work). Idempotent: uninstalling an already-uninstalled wrapper
+    is a safe no-op. Missing/corrupt configs and missing registry entries
+    never crash the run. Returns 0 on success, 1 on failure.
+    """
+    for _s in (sys.stdout, sys.stderr):
+        try:
+            _s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    try:
+        reg = json.loads(CAPLIFT_REGISTRY.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        print(f"[uninstall] no caplift registry at {CAPLIFT_REGISTRY}; "
+              "nothing tracked, nothing to uninstall.")
+        return 0
+    except (OSError, json.JSONDecodeError):
+        print(f"[uninstall] WARNING: caplift registry unreadable/corrupt: "
+              f"{CAPLIFT_REGISTRY}")
+        print("[uninstall]        cannot enumerate wrappers to uninstall; "
+              "fix the registry and re-run.")
+        return 1
+    if not isinstance(reg, dict):
+        print("[uninstall] WARNING: caplift registry is not a JSON object; "
+              "cannot enumerate wrappers to uninstall.")
+        return 1
+    entries = reg.get("wrappedModels", [])
+    if not isinstance(entries, list):
+        print("[uninstall] WARNING: caplift registry wrappedModels is not a "
+              "list; cannot enumerate wrappers to uninstall.")
+        return 1
+    if model_key:
+        entries = [w for w in entries if w.get("modelKey") == model_key]
+        if not entries:
+            print(f"[uninstall] nothing tracked for --model-key {model_key} "
+                  "(already uninstalled or never wrapped); nothing to do.")
+            return 0
+    if not entries:
+        print("[uninstall] no wrapped models in the caplift registry; "
+              "nothing to uninstall.")
+        return 0
+    if not assume_yes and model_key is None and sys.stdin and sys.stdin.isatty():
+        print(f"\nAbout to uninstall {len(entries)} wrapper(s):")
+        for w in entries:
+            print(f"  - {w.get('modelKey', '?')} "
+                  f"(wrapper {w.get('wrapperModelId', '?')})")
+        try:
+            answer = input("proceed? [y/N]: ").strip().lower()
+        except (EOFError, OSError):
+            answer = "n"
+        if answer != "y":
+            print("[uninstall] cancelled; nothing done.")
+            return 0
+    n_removed = n_clean = n_failed = 0
+    done_keys = []
+    for w in entries:
+        mk = w.get("modelKey", "?")
+        wk = w.get("wrapperModelId", "")
+        done_keys.append(mk)
+        try:
+            if not wk:
+                print(f"[uninstall] WARNING: {mk}: registry entry has no "
+                      "wrapperModelId; nothing to detach "
+                      "(registry entry will still be removed)")
+                n_clean += 1
+                continue
+            cfg_path = _config_path_for(CFG_ROOT, wk)
+            removed = detach_template(CFG_ROOT, wk)
+            if _prompttemplate_present(cfg_path):
+                print(f"[uninstall] WARNING: {mk}: llm.load.promptTemplate "
+                      f"still present in {cfg_path} after detach (write "
+                      "failed?)")
+                n_failed += 1
+                continue
+            if removed:
+                print(f"[uninstall] OK: {mk}: removed "
+                      "llm.load.promptTemplate from "
+                      f"{cfg_path} (other fields untouched)")
+                n_removed += 1
+            elif cfg_path.exists():
+                print(f"[uninstall] OK: {mk}: no template attached "
+                      f"({cfg_path} has no llm.load.promptTemplate field); "
+                      "nothing to remove")
+                n_clean += 1
+            else:
+                print(f"[uninstall] OK: {mk}: no template attached "
+                      f"({cfg_path} missing); nothing to remove")
+                n_clean += 1
+        except Exception as e:  # noqa: BLE001 - uninstall must never crash
+            print(f"[uninstall] WARNING: {mk}: uninstall failed ({e})")
+            n_failed += 1
+    removed, err = _registry_remove(done_keys)
+    if err:
+        print(f"[uninstall] WARNING: {err}; registry entries were NOT "
+              "removed (re-run after fixing the registry)")
+        n_failed += 1
+    else:
+        print(f"[uninstall] registry: removed {removed} entr(ies) for the "
+              "uninstalled wrapper(s)")
+    print(f"\n[uninstall] summary: {n_removed} detached, {n_clean} already "
+          f"clean, {n_failed} failed")
+    return 0 if n_failed == 0 else 1
+
+
 def run_install(family=None, model_key=None, dry_run=False, no_wrap=False,
                 no_attach=False, update_packs=False, force_wrap=False,
                 env_file=None, verbose=True):
@@ -975,8 +1171,18 @@ def main():
                     help="with --verify: repair mode - re-attach the template to every "
                          "wrapper that failed verification, then re-verify; prints a "
                          "fixed/still-broken summary")
+    ap.add_argument("--uninstall", action="store_true",
+                    help="uninstall/rollback: remove the llm.load.promptTemplate field "
+                         "the installer added from wrapper configs and clean the "
+                         "caplift registry (installs nothing). With --model-key, "
+                         "uninstalls only that wrapper; without it, every tracked "
+                         "wrapper (asks for confirmation on a TTY)")
+    ap.add_argument("--yes", action="store_true",
+                    help="with --uninstall: skip the confirmation prompt (for scripts)")
     ap.add_argument("--tui", action="store_true", help="launch the interactive TUI (tui.py)")
     args = ap.parse_args()
+    if args.uninstall:
+        raise SystemExit(run_uninstall(model_key=args.model_key, assume_yes=args.yes))
     if args.verify or args.fix:
         raise SystemExit(run_verify(model_key=args.model_key, env_file=args.env_file,
                                     fix=args.fix))

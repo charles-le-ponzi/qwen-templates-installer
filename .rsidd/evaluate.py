@@ -2202,6 +2202,146 @@ def t_tui_tracked_count():
             "suffix on missing/corrupt; <=100 cols")
 
 
+# 37. Feature: uninstall/rollback (round 029). --uninstall /
+#     run_uninstall() + detach_template(): removes the llm.load.promptTemplate
+#     field the installer added from the wrapper config (other fields kept),
+#     cleans the uninstalled wrapper's registry entry, and is idempotent —
+#     a second uninstall is a safe no-op. Missing/corrupt configs and a
+#     missing registry never crash the run; --help mentions --uninstall.
+#     Sandbox: CFG_ROOT + CAPLIFT_REGISTRY + CAPLIFT_DIR monkeypatched to
+#     temp dirs and _download_jinja_text faked (no network), exactly like
+#     t_attach_verify / t_verify_only. The real LM Studio directory is
+#     never touched.
+def t_uninstall():
+    import io as _io
+    sys.path.insert(0, str(ROOT))
+    import caplift_setup as cs
+    for name in ("run_uninstall", "detach_template"):
+        if getattr(cs, name, None) is None:
+            raise AssertionError(f"{name}() not implemented")
+    jinja_text = "{#- t -#}\nhello\n"
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        reg_path = root / "registry.json"
+        cfg_root = root / "cfg"
+        caplift_dir = root / "caplift"
+        entry = {"modelKey": "local/target-1", "wrapperModelId": "local/wrap-1",
+                 "targetDir": "", "baseModelId": "ponzles/qwen4-35b-a3b"}
+        reg_path.write_text(json.dumps({"wrappedModels": [entry],
+                                        "unrelatedRegistryKey": 42}),
+                            encoding="utf-8")
+        # --- pure helper: attach, then detach removes only its own field
+        jinja = _write_tmp_jinja(root, jinja_text)
+        cs.attach_template(cfg_root, "local/wrap-1", jinja)
+        cfg_file = cfg_root / "local" / "wrap-1.json"
+        data = json.loads(cfg_file.read_text(encoding="utf-8"))
+        data["load"]["fields"].append({"key": "llm.load.sentinel", "value": 7})
+        cfg_file.write_text(json.dumps(data), encoding="utf-8")
+        assert cs.detach_template(cfg_root, "local/wrap-1") is True
+        d2 = json.loads(cfg_file.read_text(encoding="utf-8"))
+        keys = [f.get("key") for f in d2["load"]["fields"]]
+        assert "llm.load.promptTemplate" not in keys, keys
+        assert "llm.load.sentinel" in keys, \
+            f"detach dropped unrelated fields: {keys}"
+        assert cs.detach_template(cfg_root, "local/wrap-1") is False, \
+            "second detach must be a no-op (False)"
+        # --- pure helper: missing config / corrupt JSON / no field -> False
+        assert cs.detach_template(cfg_root, "local/never-existed") is False
+        cfg_file.write_text("{not json", encoding="utf-8")
+        assert cs.detach_template(cfg_root, "local/wrap-1") is False
+        cfg_file.unlink()
+        # --- end-to-end: re-attach, then run_uninstall detaches + cleans registry
+        cs.attach_template(cfg_root, "local/wrap-1", jinja)
+        data = json.loads(cfg_file.read_text(encoding="utf-8"))
+        data["load"]["fields"].append({"key": "llm.load.sentinel", "value": 7})
+        cfg_file.write_text(json.dumps(data), encoding="utf-8")
+        real_dl = cs._download_jinja_text
+        real_reg, real_cfg, real_cap = (cs.CAPLIFT_REGISTRY, cs.CFG_ROOT,
+                                        cs.CAPLIFT_DIR)
+        real_lookup = cs.lookup_wrapper_key
+        cs.CAPLIFT_REGISTRY = reg_path
+        cs.CFG_ROOT = cfg_root
+        cs.CAPLIFT_DIR = caplift_dir
+        cs.lookup_wrapper_key = lambda mk: "local/wrap-1"
+        cs._download_jinja_text = lambda fam, token=None: (None, "no network")
+        try:
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_uninstall(assume_yes=True)
+            out = buf.getvalue()
+            assert rc == 0, f"uninstall exit {rc}: {out}"
+            assert "[uninstall] OK" in out and "[uninstall]" in out, out
+            keys = [f.get("key") for f in
+                    json.loads(cfg_file.read_text(encoding="utf-8"))
+                    ["load"]["fields"]]
+            assert "llm.load.promptTemplate" not in keys, keys
+            assert "llm.load.sentinel" in keys, \
+                f"uninstall dropped unrelated fields: {keys}"
+            reg2 = json.loads(reg_path.read_text(encoding="utf-8"))
+            assert reg2["wrappedModels"] == [], \
+                f"registry entry not cleaned: {reg2}"
+            assert reg2.get("unrelatedRegistryKey") == 42, \
+                "registry rewrite dropped unrelated top-level keys"
+            # --- second uninstall: safe no-op, exit 0
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc2 = cs.run_uninstall(assume_yes=True)
+            out2 = buf.getvalue()
+            assert rc2 == 0, f"second uninstall exit {rc2}: {out2}"
+            assert "[uninstall]" in out2, out2
+            # --- targeted --model-key for an untracked key: no-op exit 0
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc3 = cs.run_uninstall(model_key="local/never-wrapped",
+                                       assume_yes=True)
+            assert rc3 == 0 and "local/never-wrapped" in buf.getvalue(), \
+                buf.getvalue()
+            # --- corrupt config + registry entry: no crash, exit 0
+            cs.attach_template(cfg_root, "local/wrap-1", jinja)
+            cfg_file.write_text("{corrupt", encoding="utf-8")
+            reg_path.write_text(json.dumps({"wrappedModels": [entry]}),
+                                encoding="utf-8")
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc4 = cs.run_uninstall(assume_yes=True)
+            assert rc4 == 0, f"corrupt-config uninstall exit {rc4}: {buf.getvalue()}"
+            # --- missing config + registry entry: no crash, exit 0
+            cfg_file.unlink()
+            reg_path.write_text(json.dumps({"wrappedModels": [entry]}),
+                                encoding="utf-8")
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc5 = cs.run_uninstall(assume_yes=True)
+            assert rc5 == 0, f"missing-config uninstall exit {rc5}: {buf.getvalue()}"
+            # --- missing registry: no crash, exit 0, clear message
+            reg_path.unlink()
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc6 = cs.run_uninstall(assume_yes=True)
+            out6 = buf.getvalue()
+            assert rc6 == 0 and "nothing" in out6, out6
+            # --- corrupt registry: no crash, loud WARNING, exit 1
+            reg_path.write_text("{not json", encoding="utf-8")
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc7 = cs.run_uninstall(assume_yes=True)
+            assert rc7 == 1 and "WARNING" in buf.getvalue(), buf.getvalue()
+        finally:
+            cs._download_jinja_text = real_dl
+            cs.lookup_wrapper_key = real_lookup
+            cs.CAPLIFT_REGISTRY, cs.CFG_ROOT, cs.CAPLIFT_DIR = \
+                real_reg, real_cfg, real_cap
+    # --- CLI surface: --uninstall in --help
+    r = subprocess.run([sys.executable, str(SCRIPT), "--help"],
+                       capture_output=True, text=True, timeout=60,
+                       encoding="utf-8", errors="replace")
+    assert r.returncode == 0 and "--uninstall" in r.stdout, r.stdout[-200:]
+    return ("detach/run_uninstall: field removed, unrelated fields kept, "
+            "registry cleaned (other keys preserved), second uninstall no-op, "
+            "corrupt/missing config + missing/corrupt registry safe; "
+            "--uninstall in --help")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -2246,6 +2386,7 @@ def main():
     check("verify-fix", t_verify_fix)
     check("tui-verify-entry", t_tui_verify_entry)
     check("tui-tracked-count", t_tui_tracked_count)
+    check("uninstall-rollback", t_uninstall)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

@@ -74,6 +74,29 @@ printed an attach WARNING, open the wrapper's settings, set **Prompt Template �
 Manual Jinja**, and paste the raw jinja file it downloaded (open it in a plain
 editor and copy — do not copy from a web viewer, it HTML-escapes think tags).
 
+## Uninstall / rollback
+
+`--uninstall` removes what the installer added and leaves LM Studio's
+original config in place:
+
+```
+python caplift_setup.py --uninstall                          # everything tracked
+python caplift_setup.py --uninstall --model-key <key>        # one wrapper
+```
+
+- Detaches the `llm.load.promptTemplate` field from each wrapper's config
+  (every other field is kept) and removes the uninstalled wrappers' entries
+  from the caplift registry. It never deletes the GGUF, the hub pack, or the
+  wrapper itself — for those, use LM Studio / caplift directly.
+- With `--model-key`, only that wrapper is uninstalled. Without it, every
+  wrapper tracked in the registry is uninstalled (you get a confirmation
+  prompt on a TTY; `--yes` skips it for scripts).
+- Safe to re-run: uninstalling an already-uninstalled wrapper is a no-op,
+  and missing/corrupt configs or a missing registry are reported, never
+  crash the run. Hub packs and the `lmstudio-caplift.exe` install are left
+  in place (they are shared and harmless; remove them manually if you want
+  a full cleanup).
+
 ## Themes
 
 The TUI ships a themed catalog. Run `python tui.py --list-themes` for the
@@ -127,6 +150,10 @@ so nothing here goes stale.
 --fix               with --verify: repair mode - re-attach the template to
                     every wrapper that failed verification (idempotent),
                     then re-verify; prints a fixed/still-broken summary
+--uninstall         uninstall/rollback: remove the attached template from
+                    wrapper configs and clean the caplift registry
+                    (combine with --model-key to target one wrapper)
+--yes               with --uninstall: skip the confirmation prompt (scripts)
 ```
 
 `tui.py` also accepts `--no-arrows` (force number-input mode).
