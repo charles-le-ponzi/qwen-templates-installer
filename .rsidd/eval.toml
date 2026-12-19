@@ -1,12 +1,7 @@
-# qwen-templates-installer (TUI themes) evaluator contract — v2
-[meta]
-version = 1
-project = "qwen-templates-installer"
+[target]
+score = 100
 
-[[checks]]
+[[check]]
 name = "theme_evaluator"
-command = "python .rsidd/evaluate.py"
+cmd = "python .rsidd/evaluate.py"
 weight = 100
-pass_criteria = "exit 0 (31/31 or better; run with HF_TOKEN unset)"
-
-[loopholes]
