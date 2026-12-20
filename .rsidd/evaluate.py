@@ -2849,6 +2849,260 @@ def t_install_progress():
             "passthrough; _run wiring; <=100 cols")
 
 
+# 41. Feature: hermetic clean-machine install (round 37). Simulates a
+#     fresh machine inside a temp dir: sandboxed LM Studio dir, caplift
+#     registry, caplift dir, and hub pack cache; http_get is faked (no
+#     network); the caplift binary is a fake that implements list/wrap
+#     against the sandbox registry. Proves the full path from zero:
+#     pack download -> wrap -> attach -> run_verify passes; a tampered
+#     config fails verify and is repaired by run_verify(fix=True).
+#     Deterministic: no network, all writes inside the temp dir.
+#     Hermetic seams (all replaced, all restored in finally): the six
+#     module path constants (LMS_DIR, HUB_MODELS, CAPLIFT_DIR,
+#     CAPLIFT_EXE, CAPLIFT_REGISTRY, CFG_ROOT - USERPROFILE only feeds
+#     these at import time), http_get, and HF_TOKEN (the only runtime
+#     env var caplift_setup reads). The fake caplift writes only where
+#     its three CAPLIFT_FAKE_* env vars point: inside the temp dir.
+_FAKE_CAPLIFT_PY = r'''
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+REG = Path(os.environ["CAPLIFT_FAKE_REGISTRY"])
+AVAIL = Path(os.environ["CAPLIFT_FAKE_AVAILABLE"])
+WRAP_ROOT = Path(os.environ["CAPLIFT_FAKE_WRAPPER_ROOT"])
+
+
+def read_reg():
+    try:
+        return json.loads(REG.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"version": 1, "wrappedModels": []}
+
+
+def write_reg(reg):
+    REG.parent.mkdir(parents=True, exist_ok=True)
+    REG.write_text(json.dumps(reg, indent=2), encoding="utf-8")
+
+
+def do_list(args):
+    reg = read_reg()
+    if "--available" in args:
+        wrapped = {w.get("modelKey") for w in reg.get("wrappedModels", [])}
+        models = [m for m in json.loads(AVAIL.read_text(encoding="utf-8"))
+                  if m.get("modelKey") not in wrapped]
+        print(json.dumps({"availableModels": models}))
+    else:
+        print(json.dumps({"wrappedModels": reg.get("wrappedModels", [])}))
+    return 0
+
+
+def do_wrap(args):
+    key = args[1]
+    hub = ""
+    if "--base-model-id" in args:
+        hub = args[args.index("--base-model-id") + 1]
+    force = "--force" in args
+    reg = read_reg()
+    existing = [w for w in reg.get("wrappedModels", [])
+                if w.get("modelKey") == key]
+    if existing and not force:
+        print("wrapper already exists: " + key, file=sys.stderr)
+        return 1
+    name = key.split("/")[-1] + "-wrapped"
+    wrapper_key = "local/" + name
+    wdir = WRAP_ROOT / name
+    if force and wdir.exists():
+        shutil.rmtree(wdir)
+    wdir.mkdir(parents=True, exist_ok=True)
+    # One customFields block, no ponzles/ base keys: verify_wrapper passes.
+    (wdir / "model.yaml").write_text(
+        "name: %s\nbase:\n  - key: raw-gguf\ncustomFields:\n"
+        "  - key: effort\n    type: select\n" % name,
+        encoding="utf-8")
+    entry = {"modelKey": key, "wrapperModelId": wrapper_key,
+             "targetDir": str(wdir), "baseModelId": hub,
+             "createdAtUnixSeconds": 0, "updatedAtUnixSeconds": 0}
+    reg["wrappedModels"] = [w for w in reg.get("wrappedModels", [])
+                            if w.get("modelKey") != key] + [entry]
+    write_reg(reg)
+    print("wrapped %s -> %s" % (key, wrapper_key))
+    return 0
+
+
+def main():
+    args = sys.argv[1:]
+    if not args:
+        print("no command", file=sys.stderr)
+        return 2
+    if args[0] == "list":
+        return do_list(args)
+    if args[0] == "wrap":
+        return do_wrap(args)
+    print("unknown command: " + args[0], file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+'''
+
+
+def t_clean_machine_install():
+    import io as _io
+    sys.path.insert(0, str(ROOT))
+    import caplift_setup as cs
+
+    jinja_text = "{#- t -#}\nhello 测试\n"
+    jinja_bytes = jinja_text.encode("utf-8")
+    pack = {name: (json.dumps({"revision": 1}).encode("utf-8")
+                   if name == "manifest.json" else b"x")
+            for name in cs.PACK_FILES}
+    files = {}
+    for fam in cs.FAMILIES.values():
+        base = "https://huggingface.co/%s/resolve/main" % fam["hf_repo"]
+        for name, data in pack.items():
+            files["%s/lm-studio/%s/%s" % (base, fam["pack_subdir"], name)] = data
+        files["%s/chat_template.jinja" % base] = jinja_bytes
+
+    model_key = "local/clean-qwen4-35b-a3b"
+    available = [{"modelKey": model_key, "displayName": "Clean Qwen4",
+                  "architecture": "qwen4exp", "publisher": "tester",
+                  "path": "C:/models/clean.gguf", "paramsString": "35B"}]
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        lms_dir = root / "lmstudio"
+        hub_models = lms_dir / "hub" / "models"
+        caplift_dir = root / "caplift-dir"
+        cfg_root = (lms_dir / ".internal"
+                    / "user-concrete-model-default-config")
+        (lms_dir / "bin").mkdir(parents=True)
+        # find_lms() only checks that this file exists; it never runs it.
+        (lms_dir / "bin" / "lms.exe").write_bytes(b"")
+        hub_models.mkdir(parents=True)
+        caplift_dir.mkdir()
+
+        # Fake caplift binary: python script + platform launcher.
+        script = root / "fake_caplift.py"
+        script.write_text(_FAKE_CAPLIFT_PY, encoding="utf-8")
+        if os.name == "nt":
+            exe = root / "lmstudio-caplift.cmd"
+            exe.write_text('@echo off\r\n"%s" "%s" %%*\r\n'
+                           % (sys.executable, script), encoding="ascii")
+        else:
+            exe = root / "lmstudio-caplift.sh"
+            exe.write_text('#!/bin/sh\nexec "%s" "%s" "$@"\n'
+                           % (sys.executable, script), encoding="ascii")
+            exe.chmod(0o755)
+        avail_file = root / "available.json"
+        avail_file.write_text(json.dumps(available), encoding="utf-8")
+        reg_path = hub_models / ".lmstudio-caplift.json"
+
+        def fake_http_get(url, token=None, as_bytes=True):
+            if url not in files:
+                raise AssertionError("unexpected download: " + url)
+            data = files[url]
+            return data if as_bytes else data.decode("utf-8")
+
+        real = (cs.LMS_DIR, cs.HUB_MODELS, cs.CAPLIFT_DIR, cs.CAPLIFT_EXE,
+                cs.CAPLIFT_REGISTRY, cs.CFG_ROOT, cs.http_get)
+        env_keys = ("CAPLIFT_FAKE_REGISTRY", "CAPLIFT_FAKE_AVAILABLE",
+                    "CAPLIFT_FAKE_WRAPPER_ROOT", "HF_TOKEN")
+        saved_env = {k: os.environ.get(k) for k in env_keys}
+        cs.LMS_DIR = lms_dir
+        cs.HUB_MODELS = hub_models
+        cs.CAPLIFT_DIR = caplift_dir
+        cs.CAPLIFT_EXE = exe
+        cs.CAPLIFT_REGISTRY = reg_path
+        cs.CFG_ROOT = cfg_root
+        cs.http_get = fake_http_get
+        os.environ["CAPLIFT_FAKE_REGISTRY"] = str(reg_path)
+        os.environ["CAPLIFT_FAKE_AVAILABLE"] = str(avail_file)
+        os.environ["CAPLIFT_FAKE_WRAPPER_ROOT"] = str(hub_models / "local")
+        # No token from the real environment (the only runtime env var
+        # caplift_setup reads; the fake http_get ignores it anyway).
+        os.environ.pop("HF_TOKEN", None)
+        try:
+            # --- full install from zero: packs -> wrap -> attach
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_install(family="2", model_key=model_key,
+                                    verbose=False)
+            out = buf.getvalue()
+            assert rc == 0, "install rc %s: %s" % (rc, out[-400:])
+            pack_dir = hub_models / "ponzles" / "qwen4-35b-a3b"
+            assert all((pack_dir / f).exists() for f in cs.PACK_FILES), \
+                "pack files missing after install"
+            jdst = caplift_dir / "chat_template-qwen4-35b-a3b.jinja"
+            assert jdst.exists(), "jinja not cached"
+            assert jdst.read_bytes() == jinja_bytes, \
+                "cached jinja bytes differ from the upstream bytes"
+            # --- wrap recorded in the sandbox registry
+            reg = json.loads(reg_path.read_text(encoding="utf-8"))
+            entry = next(w for w in reg["wrappedModels"]
+                         if w.get("modelKey") == model_key)
+            wrapper_key = entry["wrapperModelId"]
+            # The wrap must have written inside the sandbox, nowhere else.
+            assert Path(entry["targetDir"]).resolve().is_relative_to(
+                (hub_models / "local").resolve()), \
+                "wrap wrote outside the sandbox: " + entry["targetDir"]
+            assert (Path(entry["targetDir"]) / "model.yaml").exists(), \
+                "wrapper model.yaml missing"
+            # --- template attached and verified on read-back
+            assert "[attach] OK" in out, out[-400:]
+            cfg_file = (cfg_root / "local"
+                        / (wrapper_key.split("/", 1)[1] + ".json"))
+            ok, detail = cs.verify_attachment(cfg_file, jdst)
+            assert ok, "attach not verified: " + detail
+            # --- verify passes; the config is read-only for verify
+            before = cfg_file.read_bytes()
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_verify()
+            out = buf.getvalue()
+            assert rc == 0 and "[verify] OK" in out and "1/1" in out, \
+                "verify rc %s: %s" % (rc, out[-400:])
+            assert cfg_file.read_bytes() == before, "verify wrote the config"
+            # --- tampered config: verify fails, --fix repairs it
+            data = json.loads(cfg_file.read_text(encoding="utf-8"))
+            for f in data["load"]["fields"]:
+                if f.get("key") == "llm.load.promptTemplate":
+                    f["value"]["jinjaPromptTemplate"]["template"] = "clobbered"
+            cfg_file.write_text(json.dumps(data), encoding="utf-8")
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_verify()
+            out = buf.getvalue()
+            assert rc == 1, "tampered config must fail verify"
+            assert "WARNING" in out, "tampered verify must warn loudly"
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_verify(fix=True)
+            out = buf.getvalue()
+            assert rc == 0 and "[fix] summary: 1 fixed, 0 still broken" in out, \
+                "fix rc %s: %s" % (rc, out[-400:])
+            ok, detail = cs._check_attached_against(cfg_file, jinja_text)
+            assert ok, "config not repaired: " + detail
+        finally:
+            (cs.LMS_DIR, cs.HUB_MODELS, cs.CAPLIFT_DIR, cs.CAPLIFT_EXE,
+             cs.CAPLIFT_REGISTRY, cs.CFG_ROOT, cs.http_get) = real
+            for k, v in saved_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+    return ("clean-machine install from zero: packs+jinja downloaded "
+            "(cached bytes match upstream), wrap recorded in the registry "
+            "(targetDir inside the sandbox), template attached+verified; "
+            "run_verify 1/1 exit 0 with the config byte-identical; tampered "
+            "config fails verify (rc 1, loud WARNING) and run_verify(fix=True) "
+            "repairs it (1 fixed, exit 0); no network (fake http_get), "
+            "HF_TOKEN removed, all writes inside the temp dir")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -2897,6 +3151,7 @@ def main():
     check("batch-install", t_batch)
     check("pack-version-check", t_pack_version_check)
     check("install-progress", t_install_progress)
+    check("clean-machine-install", t_clean_machine_install)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
