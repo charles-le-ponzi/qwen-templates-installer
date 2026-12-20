@@ -16,6 +16,16 @@ Families:
 - Windows, LM Studio installed (with its `lms` CLI)
 - Python 3 on PATH (stdlib only — no pip installs)
 
+## Quickstart
+
+Steps from zero to a working selector on a fresh machine:
+
+1. Install LM Studio from lmstudio.ai, and Python 3 (see Requirements above).
+2. Download any Qwen GGUF in LM Studio. The installer wraps a GGUF you already downloaded.
+3. Run the installer: `python caplift_setup.py`. It asks which family and which GGUF. Then it downloads the pack, wraps your GGUF, and attaches the template. On Windows, you can double-click `install-caplift.bat` instead — it opens the TUI, which runs the same install (`python tui.py` opens the TUI directly).
+4. Proof: run `python caplift_setup.py --verify`. A passing run prints `[verify] OK` for each wrapper. It ends with a summary like `[verify] 62/62 wrapper(s) verified`.
+5. Restart LM Studio and select the `local/…` wrapper. The Effort / Thinking / Preserve controls appear in the model's options panel.
+
 ## Usage
 
 ### TUI (recommended)
