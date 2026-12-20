@@ -17,20 +17,12 @@
   },
   "meta": {
     "last_selfcheck": null,
-    "suite_pass": true
+    "suite_pass": true,
+    "last_compact": "2026-12-20T10:19:58.579062+00:00",
+    "compact_keep": 20
   },
   "problems": [],
   "queue": [
-    {
-      "job": "harden/install: clean-machine install verification - hermetic end-to-end simulation of a fresh machine (sandboxed LM Studio config + caplift registry + hub cache) proving the full install path works from zero and every release stays installable and verifiable",
-      "scope": [
-        "tests/",
-        ".rsidd/evaluate.py"
-      ],
-      "source": "scout",
-      "score": 62.0,
-      "created": "2026-12-19T10:57:13.403359+00:00"
-    },
     {
       "job": "feature/install: --json output mode for scripts - machine-readable results for --verify, --fix, --check-updates, and batch install so automation and the TUI can consume one stable format",
       "scope": [
@@ -50,343 +42,9 @@
       "source": "scout",
       "score": 46.0,
       "created": "2026-12-19T10:57:13.403367+00:00"
-    },
-    {
-      "job": "polish/docs: clean-machine quickstart in README - exact steps from zero to working selector on a fresh LM Studio install, with the verify command as the proof step",
-      "scope": [
-        "README.md"
-      ],
-      "source": "scout",
-      "score": 44.0,
-      "created": "2026-12-19T10:57:13.403369+00:00"
     }
   ],
   "rounds": [
-    {
-      "id": 9,
-      "job": "polish/UX: constant panel height when inline error shows - reserve error slot in select/options panels + lock with new evaluator check panel-height-stable",
-      "scope": [
-        "tui.py",
-        ".rsidd/evaluate.py"
-      ],
-      "intent": {
-        "planned_files": [
-          "tui.py",
-          ".rsidd/evaluate.py"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [
-        "evaluator 21/21 SCORE 100 incl. new panel-height-stable check (clean vs error frames same line count, error inside panel borders)",
-        "error_lines() returns exactly 1 line in both states (probe: plain + truecolor tiers); panel height 5==5",
-        "invalid-choice-redraw still passes; tui.py --help exit 0; minimal diff (error slot reserved, blank when clean)"
-      ],
-      "not_verified": [
-        "interactive arrow-mode rendering on a real TTY (headless harness only)",
-        "live-terminal visual QA"
-      ],
-      "commit": "83ceffc",
-      "started_at": "2026-12-14T21:36:26",
-      "kind": "build",
-      "status": "committed",
-      "score": null,
-      "evals": null
-    },
-    {
-      "id": 10,
-      "job": "harden/evaluator: silence TUI frame leaks from check harnesses during scoring - stdout stays clean, no check behavior change",
-      "scope": [
-        ".rsidd/evaluate.py"
-      ],
-      "intent": {
-        "planned_files": [
-          ".rsidd/evaluate.py"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [
-        "evaluator output now exactly 24 lines (2 separators + 21 results + SCORE), zero stray TUI frame lines; was 149 lines/126 stray",
-        "all 21 check names + result details byte-identical pre/post; SCORE 100 (21/21) both runs; eval runtime 5.5s",
-        "failure path keeps captured stdout tail (last 300 chars) in detail for diagnostics"
-      ],
-      "not_verified": [
-        "captured-stdout-tail diagnostic path unexercised (no check currently fails)"
-      ],
-      "commit": "ec7af3c",
-      "started_at": "2026-12-14T21:54:37",
-      "kind": "build",
-      "status": "committed",
-      "score": null,
-      "evals": null
-    },
-    {
-      "id": 11,
-      "job": "polish/docs: sync hardcoded theme lists in tui.py user-facing text (module docstring, help epilog) with the real catalog - derive from THEMES where possible",
-      "scope": [
-        "tui.py"
-      ],
-      "intent": {
-        "planned_files": [
-          "tui.py"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [
-        "evaluator 21/21 SCORE 100 after change",
-        "tui.py --help epilog now derives all 11 themes dynamically from themes.THEMES, default marked via DEFAULT_THEME; --theme help no longer hardcodes 'sakura'",
-        "grep: zero hardcoded theme names remain in tui.py"
-      ],
-      "not_verified": [
-        "interactive TUI behavior beyond evaluator coverage"
-      ],
-      "commit": "355698f",
-      "started_at": "2026-12-14T22:13:08",
-      "kind": "build",
-      "status": "committed",
-      "score": null,
-      "evals": null
-    },
-    {
-      "id": 12,
-      "job": "feature/content: incorporate TUI help-overlay pattern - ? or h toggles a themed keybindings panel over the current screen (arrow + number modes), Esc/?/h closes; evaluator check help-overlay",
-      "scope": [
-        "tui.py",
-        ".rsidd/evaluate.py"
-      ],
-      "intent": {
-        "planned_files": [
-          "tui.py",
-          ".rsidd/evaluate.py"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [
-        "evaluator 22/22 SCORE 100 incl. new help-overlay check; deterministic across 3 runs",
-        "?/h toggle in-frame in arrow+number modes; number-mode ? never sets LAST_ERROR; q/Esc/Enter close; status bars show '? help' hint; all lines <=100 cols",
-        "existing invalid-choice-redraw + panel-height-stable checks pass unchanged (byte-compatible select/cancel)"
-      ],
-      "not_verified": [
-        "live interactive TTY keystrokes (headless faked read_key/input harness only)",
-        "live-terminal visual QA of the help panel"
-      ],
-      "commit": "b267dd4",
-      "started_at": "2026-12-14T22:22:03",
-      "kind": "build",
-      "status": "committed",
-      "score": null,
-      "evals": null
-    },
-    {
-      "id": 13,
-      "job": "feature/content: themed deco divider under the header mascot - themes.py helper renders theme deco glyphs as a centered decorative separator on every screen; evaluator check deco-divider",
-      "scope": [
-        "themes.py",
-        "tui.py",
-        ".rsidd/evaluate.py"
-      ],
-      "intent": {
-        "planned_files": [
-          "themes.py",
-          "tui.py",
-          ".rsidd/evaluate.py"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [
-        "evaluator 23/23 SCORE 100 incl. new deco-divider check (11 themes: plain ANSI-free, glyphs present, <=100 cols, header ends with divider, select() frame carries it); guard ratio 1.011 KEEP; diff insertions-only 123 lines; tui.py --list-themes/--help exit 0; piped --no-arrows smoke frame shows divider"
-      ],
-      "not_verified": [
-        "live interactive TTY rendering of truecolor/256/16 tiers (headless evaluator only); actual install run against LM Studio (no models in env)"
-      ],
-      "commit": "b79c03b",
-      "started_at": "2026-12-15T04:16:49",
-      "kind": "build",
-      "status": "committed",
-      "score": null,
-      "evals": null
-    },
-    {
-      "id": 14,
-      "job": "harden/evaluator: theme schema check - validate all 12 color roles are #rrggbb hex for every theme + selected_fg/selected_bg contrast floor 3:1 (WCAG large-text equivalent)",
-      "scope": [
-        ".rsidd/evaluate.py"
-      ],
-      "intent": {
-        "planned_files": [
-          ".rsidd/evaluate.py"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [
-        "evaluator 24/24 SCORE 100 incl. new theme-schema check; deterministic (byte-identical double run); additive-only diff +38 lines, 23 existing checks untouched; guard ratio 1.006 KEEP; parent negative-path probe: bad hex '#xyz' caught, 1.15:1 selected pair caught"
-      ],
-      "not_verified": [
-        "child did not run negative-path probe itself (parent did, in-memory, no disk mutation); live-terminal rendering"
-      ],
-      "commit": "03ab270",
-      "started_at": "2026-12-15T04:34:35",
-      "kind": "build",
-      "status": "committed",
-      "score": null,
-      "evals": null
-    },
-    {
-      "id": 15,
-      "job": "feature/content: scrolling viewport pattern for long lists - select() windows the item list around the cursor with up/down overflow indicators when items exceed the panel body cap; short lists render byte-identical; evaluator check scroll-viewport",
-      "scope": [
-        "tui.py",
-        ".rsidd/evaluate.py"
-      ],
-      "intent": {
-        "planned_files": [
-          "tui.py",
-          ".rsidd/evaluate.py"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [
-        "evaluator 25/25 SCORE 100 incl. new scroll-viewport check; deterministic (byte-identical double run); guard ratio 1.035 KEEP; short-list rendering byte-identical to T.render_list (asserted in-check, both modes); 10-row window follows cursor across 14 downs; out-of-window number pick 25 -> items[24]; both indicators always present while overflowing (constant body height); <=100 cols every line; plain tier ANSI-free; tui.py --list-themes/--help exit 0"
-      ],
-      "not_verified": [
-        "real interactive TTY arrow-key behavior (headless fake-key harness only); truecolor-tier rendering of indicators (plain-only smoke; role() tier-safe by construction)"
-      ],
-      "commit": "9d51280",
-      "started_at": "2026-12-15T04:50:37",
-      "kind": "build",
-      "status": "committed",
-      "score": null,
-      "evals": null
-    },
-    {
-      "id": 16,
-      "job": "polish/previews: preview freshness - add the deco divider to preview.py render_frame (mirrors tui.py header), regenerate all theme previews, evaluator check previews-fresh (on-disk .txt byte-identical to a fresh plain-tier render_frame per theme)",
-      "scope": [
-        "preview.py",
-        ".rsidd/evaluate.py",
-        "previews"
-      ],
-      "intent": {
-        "planned_files": [
-          "preview.py",
-          ".rsidd/evaluate.py",
-          "previews"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [
-        "evaluator 26/26 SCORE 100 incl. new previews-fresh check; deterministic (byte-identical double run); guard ratio 1.021 KEEP; negative probe: stale previews/nord.txt -> FAIL naming nord (SCORE 96), restored; nord.txt diff = exactly the divider line added; 22 preview files +1 line each; preview.py +3 mirrors tui.py header"
-      ],
-      "not_verified": [
-        "HTML byte-level freshness not covered by check (only .txt per spec; HTML regen verified via +1-line diff); previews/evidence/*.png still stale (out of scope)"
-      ],
-      "commit": "c174aa2",
-      "started_at": "2026-12-15T05:07:50",
-      "kind": "build",
-      "status": "committed",
-      "score": null,
-      "evals": null
-    },
-    {
-      "id": 17,
-      "job": "Add 12th theme rose-pine (full schema + mascot + deco + VIBES entry, plus the missing monokai VIBES entry) and evaluator check vibes-complete; regenerate previews",
-      "scope": [
-        "themes.py",
-        "previews",
-        "evaluate.py"
-      ],
-      "intent": {
-        "planned_files": [
-          "themes.py",
-          "previews/sakura.txt",
-          "previews/rose-pine.txt",
-          ".rsidd/evaluate.py"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 28.0
-      },
-      "verified": [
-        "evaluator 28/28 at gate; vibes-complete negative probe: del VIBES['monokai'] -> AssertionError naming monokai; 12 previews regenerated byte-identical (previews-fresh PASS); rose-pine contrast floors: border 3.42:1, accent 8.43:1, text 13.39:1; git diff purely additive (patch-corruption guard)"
-      ],
-      "not_verified": [
-        "live TTY rendering of the rose-pine palette (headless harness only); HTML byte-freshness (evaluator covers .txt per spec)"
-      ],
-      "commit": "deac5fd",
-      "started_at": "2026-12-16T04:06:02",
-      "kind": "build",
-      "status": "committed",
-      "score": null,
-      "evals": null
-    },
-    {
-      "id": 18,
-      "job": "Deterministic evidence PNGs: evidence.py renders one PNG per theme from the truecolor frame (Pillow, DejaVu Sans Mono); regenerate previews/evidence (12 PNGs, drop 5 stale pre-divider variants); evaluator check evidence-fresh",
-      "scope": [
-        "evidence.py",
-        "previews/evidence",
-        ".rsidd/evaluate.py"
-      ],
-      "intent": {
-        "planned_files": [
-          "evidence.py",
-          ".rsidd/evaluate.py",
-          "previews/evidence/rose-pine.png",
-          "previews/evidence/sakura.png",
-          "previews/evidence/nord.png"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 28.0
-      },
-      "verified": [
-        "evaluator 28/28 at gate; determinism: evidence.py twice -> sha256 identical all 12 PNGs; negative probes: 1 flipped byte in sakura.png -> FAIL naming sakura; rm nord.png -> FAIL missing; extra PNG -> FAIL extras; vision check rose-pine/qwen4/nord: no tofu, dividers/panels continuous; 5 stale pre-divider variants removed"
-      ],
-      "not_verified": [
-        "live-terminal screenshot (PNGs are Pillow re-renders of frame text, not terminal captures); pixel-level vision QA of the 9 PNGs not opened (programmatic smoke only)"
-      ],
-      "commit": "deac5fd",
-      "started_at": "2026-12-16T04:27:39",
-      "kind": "build",
-      "status": "committed",
-      "score": null,
-      "evals": null
-    },
     {
       "id": 19,
       "job": "Document the theme system in README.md (currently zero theme mentions: --theme/TUI_THEME/--list-themes/persistence/--no-color) + evaluator check readme-themes",
@@ -878,16 +536,142 @@
       "started_at": "2026-12-19T06:29:18.843118+00:00",
       "verified": [],
       "not_verified": []
+    },
+    {
+      "id": 35,
+      "kind": "build",
+      "job": "harden/install: clean-machine install verification - hermetic end-to-end simulation of a fresh machine (sandboxed LM Studio config + caplift registry + hub cache) proving the full install path works from zero and every release stays installable and verifiable",
+      "scope": [
+        "tests/",
+        ".rsidd/evaluate.py"
+      ],
+      "status": "stale",
+      "verdict": null,
+      "score": null,
+      "evals": null,
+      "commit": null,
+      "started_at": "2026-12-19T11:57:05.806387+00:00",
+      "verified": [],
+      "not_verified": []
+    },
+    {
+      "id": 36,
+      "kind": "build",
+      "job": "polish/docs: clean-machine quickstart in README - exact steps from zero to working selector on a fresh LM Studio install, with the verify command as the proof step",
+      "scope": [
+        "README.md"
+      ],
+      "status": "stale",
+      "verdict": null,
+      "score": null,
+      "evals": null,
+      "commit": null,
+      "started_at": "2026-12-19T11:57:06.254932+00:00",
+      "verified": [],
+      "not_verified": []
+    },
+    {
+      "id": 37,
+      "kind": "build",
+      "job": "harden/install: clean-machine install verification - hermetic end-to-end simulation of a fresh machine (sandboxed LM Studio config + caplift registry + hub cache) proving the full install path works from zero and every release stays installable and verifiable",
+      "scope": [
+        "tests/",
+        ".rsidd/evaluate.py"
+      ],
+      "status": "stale",
+      "verdict": null,
+      "score": null,
+      "evals": null,
+      "commit": null,
+      "started_at": "2026-12-20T07:25:17.488805+00:00",
+      "verified": [],
+      "not_verified": []
+    },
+    {
+      "id": 38,
+      "kind": "build",
+      "job": "polish/docs: clean-machine quickstart in README - exact steps from zero to working selector on a fresh LM Studio install, with the verify command as the proof step",
+      "scope": [
+        "README.md"
+      ],
+      "status": "stale",
+      "verdict": null,
+      "score": null,
+      "evals": null,
+      "commit": null,
+      "started_at": "2026-12-20T07:30:49.840021+00:00",
+      "verified": [],
+      "not_verified": []
+    },
+    {
+      "id": 39,
+      "kind": "build",
+      "job": "harden/install: clean-machine install verification - hermetic end-to-end simulation of a fresh machine (sandboxed LM Studio config + caplift registry + hub cache) proving the full install path works from zero and every release stays installable and verifiable",
+      "scope": [
+        "tests/",
+        ".rsidd/evaluate.py"
+      ],
+      "status": "committed",
+      "verdict": "KEEP",
+      "score": 100.0,
+      "evals": {
+        "total": 100.0,
+        "target": 100.0,
+        "reached": true,
+        "timestamp": "2026-12-20T12:16:28+00:00",
+        "config_hash": "0462da5c79e137a06f4855d7920ef63f4d719176b58b76317625faf1fec375d8",
+        "checks": [
+          {
+            "name": "theme_evaluator",
+            "weight": 100.0,
+            "passed": true,
+            "exit_code": 0,
+            "timed_out": false,
+            "output": "clean-machine install from zero: packs+jinja downloaded (cached bytes match upstream), wrap recorded in the registry (targetDir inside the sandbox), template attached+verified; run_verify 1/1 exit 0 with the config byte-identical; tampered config fails verify (rc 1, loud WARNING) and run_verify(fix=True) repairs it (1 fixed, exit 0); no network (fake http_get), HF_TOKEN removed, all writes inside the temp dir\n============================================================\nSCORE: 100 (41/41 checks)\n"
+          }
+        ]
+      },
+      "commit": "2fbdf922961404d376360e7861ad3e467fdf5256",
+      "started_at": "2026-12-20T10:57:48.757850+00:00",
+      "verified": [],
+      "not_verified": [],
+      "push": "pushed"
+    },
+    {
+      "id": 40,
+      "kind": "build",
+      "job": "polish/docs: clean-machine quickstart in README - exact steps from zero to working selector on a fresh LM Studio install, with the verify command as the proof step",
+      "scope": [
+        "README.md"
+      ],
+      "status": "committed",
+      "verdict": "KEEP",
+      "score": 100.0,
+      "evals": {
+        "total": 100.0,
+        "target": 100.0,
+        "reached": true,
+        "timestamp": "2026-12-20T12:16:33+00:00",
+        "config_hash": "0462da5c79e137a06f4855d7920ef63f4d719176b58b76317625faf1fec375d8",
+        "checks": [
+          {
+            "name": "theme_evaluator",
+            "weight": 100.0,
+            "passed": true,
+            "exit_code": 0,
+            "timed_out": false,
+            "output": "clean-machine install from zero: packs+jinja downloaded (cached bytes match upstream), wrap recorded in the registry (targetDir inside the sandbox), template attached+verified; run_verify 1/1 exit 0 with the config byte-identical; tampered config fails verify (rc 1, loud WARNING) and run_verify(fix=True) repairs it (1 fixed, exit 0); no network (fake http_get), HF_TOKEN removed, all writes inside the temp dir\n============================================================\nSCORE: 100 (41/41 checks)\n"
+          }
+        ]
+      },
+      "commit": "fc4816b45341510654a4975bfc6f397632e015d8",
+      "started_at": "2026-12-20T10:57:49.175540+00:00",
+      "verified": [],
+      "not_verified": [],
+      "push": "pushed"
     }
   ],
-  "runs": {
-    "2848": {
-      "pid": 2848,
-      "heartbeat": "2026-12-19T06:29:18.843127+00:00",
-      "task_id": "round-34",
-      "round": 34
-    }
-  },
+  "runs": {},
   "scout": {
     "last_run": "2026-12-19T10:57:13.403371+00:00",
     "strategies_tried": [
@@ -905,8 +689,8 @@
       },
       {
         "strategy": "grow",
-        "round": null,
-        "verdict": null,
+        "round": 39,
+        "verdict": "KEEP",
         "at": "2026-12-19T10:57:13.403184+00:00",
         "jobs": [
           "harden/install: clean-machine install verification - hermetic end-to-end simulation of a fresh machine (sandboxed LM Studio config + caplift registry + hub cache) proving the full install path works from zero and every release stays installable and verifiable",
@@ -979,6 +763,18 @@
         "verdict": "KEEP",
         "note": "install progress indicator: in-frame step board (download/wrap/attach/verify), hermetic evaluator check 40, pytest 10 passed",
         "at": "2026-12-19T10:32:46.731168+00:00"
+      },
+      {
+        "round": 39,
+        "verdict": "KEEP",
+        "note": "clean-machine install verification: hermetic zero-to-verified simulation; worker hardened the check (HF_TOKEN seam, sandbox targetDir assertion, jinja cache bytes, loud WARNING); eval 100 41/41, pytest 18+1xfail; commit 2fbdf92",
+        "at": "2026-12-20T12:29:08.197131+00:00"
+      },
+      {
+        "round": 40,
+        "verdict": "KEEP",
+        "note": "README quickstart: worker verified every step against real code, removed bogus tui.py-as-selector step, added Preserve control; eval 100 41/41; commit fc4816b",
+        "at": "2026-12-20T12:29:08.498225+00:00"
       }
     ]
   },

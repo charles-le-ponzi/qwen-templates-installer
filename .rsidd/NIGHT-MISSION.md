@@ -2,12 +2,14 @@
 
 ## STATUS
 
-- **Current score:** 100/100 (40/40 checks)
-- **Queue depth:** 4 (clean-machine verification 62, --json mode 53, offline resilience 46, README quickstart 44 — all scout)
-- **Last round:** 34 (KEEP, commit ce69912 — install progress indicator: in-frame step board for pack download/wrap/attach/verify, evaluator check 40; resume of stale round 33)
-- **Next job:** harden/install: clean-machine install verification (queue top)
+- **Current score:** 100/100 (41/41 checks)
+- **Queue depth:** 2 (--json mode 53, offline resilience 46 — both scout; share caplift_setup.py/evaluate.py, serial)
+- **Last round:** 40 (KEEP, commit fc4816b — README clean-machine quickstart verified against real code)
+- **Next job:** feature/install: --json output mode for scripts (queue top)
 
 ## RECENT ACTIVITY
+
+- **2026-12-20 05:15 EST:** Fire. Health check: server up (port 2345, HTTP 200). Tick: NEXT-JOB (clean-machine verification, score 100). Evaluator already 100/100 (41/41) — the "97/100" in the fire brief was stale; stale rounds 35–38 had left the work product in the tree uncommitted (clean-machine-install check + tests/test_clean_machine_install.py; README quickstart). Dead wave-guard tree found and cleaned (no orphans). Began rounds 39 (tests/ + evaluate.py) and 40 (README.md) — disjoint lanes — popped both queue items, launched wave guard, dispatched 2 workers in parallel. Worker 39: audited hermeticity seam-by-seam (network, writes, install-from-zero), hardened the check (HF_TOKEN env seam, sandbox targetDir assertion, jinja cache bytes, loud WARNING on tamper), eval 100, pytest 18+1xfail. Worker 40: verified every quickstart step against real code, removed bogus "python tui.py = selector" step, added Preserve control. Guard stopped at gate, combined eval 100, both verdicts KEEP (commits 2fbdf92, fc4816b, pushed). Outcomes recorded. Chain skipped (queue depth 2, no duplicates). Queue will not idle.
 
 - **2026-12-19 01:23 EST:** Fire. Health check: server up (port 2345, HTTP 200). Tick: NEXT-JOB (progress indicator, score 100). Round 33 stale, job re-queued; began round 34 with same intent/scope, popped queue. Worker delivered InstallProgress state machine + _ProgressTee + run_install_tracked + install_progress_screen in tui.py (caplift_setup.py untouched), evaluator check 40 (install-progress, hermetic), 6 new tests. Driver re-verified: SCORE 100 (40/40), pytest 10 passed, only scope files touched. Eval 100 → verdict KEEP (commit ce69912). Test file committed separately (precedent ce3a074). Outcome recorded. Queue was empty → scout wave queued 4 items (clean-machine verification, --json mode, offline resilience, README quickstart). Queue depth 4, loop will not idle.
 
