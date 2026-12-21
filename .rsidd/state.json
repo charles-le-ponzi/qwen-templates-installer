@@ -18,21 +18,11 @@
   "meta": {
     "last_selfcheck": null,
     "suite_pass": true,
-    "last_compact": "2026-12-20T10:19:58.579062+00:00",
+    "last_compact": "2026-12-21T10:18:56.329322+00:00",
     "compact_keep": 20
   },
   "problems": [],
   "queue": [
-    {
-      "job": "feature/install: --json output mode for scripts - machine-readable results for --verify, --fix, --check-updates, and batch install so automation and the TUI can consume one stable format",
-      "scope": [
-        "caplift_setup.py",
-        ".rsidd/evaluate.py"
-      ],
-      "source": "scout",
-      "score": 53.0,
-      "created": "2026-12-19T10:57:13.403364+00:00"
-    },
     {
       "job": "harden/install: offline resilience for pack downloads - retry with backoff on transient network errors and a clear offline guidance message instead of a hard SystemExit",
       "scope": [
@@ -45,113 +35,6 @@
     }
   ],
   "rounds": [
-    {
-      "id": 19,
-      "job": "Document the theme system in README.md (currently zero theme mentions: --theme/TUI_THEME/--list-themes/persistence/--no-color) + evaluator check readme-themes",
-      "scope": [
-        "README.md",
-        ".rsidd/evaluate.py"
-      ],
-      "intent": {
-        "planned_files": [
-          "README.md",
-          ".rsidd/evaluate.py"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 29.0
-      },
-      "verified": [
-        "evaluator 29/29 at gate; readme-themes negative probe: stripped --list-themes mention -> AssertionError naming the token, restored -> green; README hunk purely additive (section between Usage and Safety, no reflow); theme facts grounded in source (12 themes, DEFAULT_THEME sakura, persistence path per tui._config_path)"
-      ],
-      "not_verified": [
-        "live-TTY interactive theme switching (headless harness only)"
-      ],
-      "commit": "aa95082",
-      "started_at": "2026-12-16T04:29:46",
-      "kind": "build",
-      "status": "committed",
-      "score": null,
-      "evals": null
-    },
-    {
-      "id": 20,
-      "job": "In-TUI theme picker: a themed screen (reusing the select/panel/help-overlay machinery) to browse and live-apply any of the 12 themes, persisting the choice; add an evaluator check for it",
-      "scope": [
-        "tui.py",
-        ".rsidd/evaluate.py",
-        ".rsidd/eval.toml",
-        "README.md",
-        "preview.py",
-        "previews"
-      ],
-      "intent": {
-        "planned_files": [
-          "tui.py",
-          ".rsidd/evaluate.py",
-          "README.md"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [
-        "eval 30/30 green incl. new theme-picker check: live-apply on arrow move, Enter/number apply+save_theme persistence, q/Esc revert w/o save, help overlay, select() 't' hook in BOTH arrow+number modes ('t' never invalid-choice), <=100 cols width cap"
-      ],
-      "not_verified": [
-        "live-terminal visual QA of the picker (headless harness + frame capture only; picker never seen in a real terminal)"
-      ],
-      "commit": "b411874",
-      "started_at": "2026-12-17T02:13:25",
-      "evals": null,
-      "kind": "build",
-      "status": "committed",
-      "score": 100.0
-    },
-    {
-      "id": 21,
-      "job": "Search/filter for long lists: '/' (or a letter key) starts an inline filter on select() lists with >= 12 items - live-narrows the 10-row viewport to matching entries, Esc clears the filter, Enter selects the highlighted match; add an evaluator check",
-      "scope": [
-        "tui.py",
-        ".rsidd/evaluate.py",
-        ".rsidd/eval.toml",
-        "README.md",
-        "preview.py",
-        "previews"
-      ],
-      "intent": {
-        "planned_files": [
-          "tui.py",
-          ".rsidd/evaluate.py",
-          "README.md"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [
-        "python .rsidd/evaluate.py: 31/31 PASS, score 100 (new check list-filter: '/' filter narrows 30-item list live, Enter picks highlighted match, up/down within matches, Esc clears, q types not cancels, backspace deletes, short lists ignore '/', help documents '/')",
-        "python -m rsidd.cli eval .: SCORE 100.0/100 (theme_evaluator exit 0)",
-        "All 30 pre-existing checks still pass - no regressions (scroll-viewport, help-overlay, theme-picker, previews-fresh, panel-height-stable)",
-        "Real select() code path driven headless: captured frame shows '/ item-' prompt, narrowed viewport with indicators, 'filtering' status bar; <=100 cols"
-      ],
-      "not_verified": [
-        "No graphical terminal screenshot: background terminal has no stdin/pty on this backend, so interactive key-presses into a real console could not be driven; verification drove the real select() code path headless (evaluator list-filter harness) and inspected captured real frames",
-        "Filtering not exercised against a live caplift/LM Studio model list end-to-end (no real model input available here); the feature is list-agnostic and covered by the 30-item harness"
-      ],
-      "commit": "52852bd",
-      "started_at": "2026-12-17T04:55:21",
-      "evals": null,
-      "kind": "build",
-      "status": "committed",
-      "score": 100.0
-    },
     {
       "id": 22,
       "job": "Post-install verification: after run_install, read the wrapper's LM Studio config back and confirm the llm.load.promptTemplate field is attached; print a clear summary (attached OK, or loud WARNING with the manual-paste fallback steps) - concept-check first",
@@ -669,9 +552,93 @@
       "verified": [],
       "not_verified": [],
       "push": "pushed"
+    },
+    {
+      "id": 41,
+      "kind": "build",
+      "job": "feature/install: --json output mode for scripts - machine-readable results for --verify, --fix, --check-updates, and batch install so automation and the TUI can consume one stable format",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py",
+        "tests/"
+      ],
+      "status": "stale",
+      "verdict": null,
+      "score": null,
+      "evals": null,
+      "commit": null,
+      "started_at": "2026-12-21T07:31:03.140409+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      }
+    },
+    {
+      "id": 42,
+      "kind": "build",
+      "job": "feature/install: --json output mode for scripts - machine-readable results for --verify, --fix, --check-updates, and batch install so automation and the TUI can consume one stable format",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py",
+        "tests/"
+      ],
+      "status": "committed",
+      "verdict": "KEEP",
+      "score": 100.0,
+      "evals": {
+        "total": 100.0,
+        "target": 100.0,
+        "reached": true,
+        "timestamp": "2026-12-21T11:57:27+00:00",
+        "config_hash": "0462da5c79e137a06f4855d7920ef63f4d719176b58b76317625faf1fec375d8",
+        "checks": [
+          {
+            "name": "theme_evaluator",
+            "weight": 100.0,
+            "passed": true,
+            "exit_code": 0,
+            "timed_out": false,
+            "output": "SON (json.loads on the whole stream, one line, no ANSI), prose on stderr; exit codes preserved (rc 1 -> ok false: tampered verify, offline fix, update-available, failing batch item); text mode without --json still prints human text; --json in --help; invalid combos (--uninstall/--tui/no mode/--model-key+--batch) fail loudly with empty stdout; hermetic (fake downloads, sandbox hub, stubbed caplift/run_install)\n============================================================\nSCORE: 100 (42/42 checks)\n"
+          }
+        ]
+      },
+      "commit": "6a9234d4a1e46654bb9405af3ca350162ea1f008",
+      "started_at": "2026-12-21T10:26:55.044301+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      },
+      "push": "pushed"
     }
   ],
-  "runs": {},
+  "runs": {
+    "41116": {
+      "pid": 41116,
+      "heartbeat": "2026-12-21T10:26:55.044308+00:00",
+      "task_id": "round-42",
+      "round": 42
+    }
+  },
   "scout": {
     "last_run": "2026-12-19T10:57:13.403371+00:00",
     "strategies_tried": [
@@ -775,6 +742,12 @@
         "verdict": "KEEP",
         "note": "README quickstart: worker verified every step against real code, removed bogus tui.py-as-selector step, added Preserve control; eval 100 41/41; commit fc4816b",
         "at": "2026-12-20T12:29:08.498225+00:00"
+      },
+      {
+        "round": 42,
+        "verdict": "KEEP",
+        "note": "--json output mode for verify/fix/check-updates/batch; envelope {ok,mode,data,error}; SystemExit leak fixed in run_verify/run_batch; 29 hermetic tests; eval 100 42/42; commit 6a9234d",
+        "at": "2026-12-21T12:03:17.976906+00:00"
       }
     ]
   },

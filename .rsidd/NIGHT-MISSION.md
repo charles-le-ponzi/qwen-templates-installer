@@ -2,12 +2,14 @@
 
 ## STATUS
 
-- **Current score:** 100/100 (41/41 checks)
-- **Queue depth:** 2 (--json mode 53, offline resilience 46 — both scout; share caplift_setup.py/evaluate.py, serial)
-- **Last round:** 40 (KEEP, commit fc4816b — README clean-machine quickstart verified against real code)
-- **Next job:** feature/install: --json output mode for scripts (queue top)
+- **Current score:** 100/100 (42/42 checks)
+- **Queue depth:** 1 (offline resilience 46 — scout; shares caplift_setup.py/evaluate.py hot files, serial)
+- **Last round:** 42 (KEEP, commit 6a9234d — --json output mode for verify/fix/check-updates/batch)
+- **Next job:** harden/install: offline resilience for pack downloads (queue top)
 
 ## RECENT ACTIVITY
+
+- **2026-12-21 05:15 EST:** Fire. Health check: server up (port 2345, PID 41216, HTTP 200). Tick: NEXT-JOB (--json mode, owner score 100). Fire brief's "97/100, one check fails" was STALE — evaluator was already 100/100 (42/42) at fire start; the real open problem was stale round 41 with its --json work product uncommitted in the tree. Dead wave-guard state files cleaned (pids 39364/41248 confirmed dead, no orphans); reclaim: nothing to reclaim. Resumed round 42 with same intent/scope, popped the --json queue item, dispatched 1 worker (offline-resilience item shares hot files — serial). Worker audited the uncommitted implementation against CLI JSON-output prior art, found and fixed a real gap (SystemExit escaped run_verify/run_batch in JSON mode → empty stdout, no envelope; now caught, JSON-only, text mode byte-identical), added tests/test_json_mode.py (29 hermetic tests). Driver re-verified: pytest 47 passed + 1 xfailed, eval 100 (42/42), only lane files touched. Eval 100 → verdict KEEP (commit 6a9234d, pushed). Outcome recorded. Chain skipped (queue depth 1, loop will not idle).
 
 - **2026-12-20 05:15 EST:** Fire. Health check: server up (port 2345, HTTP 200). Tick: NEXT-JOB (clean-machine verification, score 100). Evaluator already 100/100 (41/41) — the "97/100" in the fire brief was stale; stale rounds 35–38 had left the work product in the tree uncommitted (clean-machine-install check + tests/test_clean_machine_install.py; README quickstart). Dead wave-guard tree found and cleaned (no orphans). Began rounds 39 (tests/ + evaluate.py) and 40 (README.md) — disjoint lanes — popped both queue items, launched wave guard, dispatched 2 workers in parallel. Worker 39: audited hermeticity seam-by-seam (network, writes, install-from-zero), hardened the check (HF_TOKEN env seam, sandbox targetDir assertion, jinja cache bytes, loud WARNING on tamper), eval 100, pytest 18+1xfail. Worker 40: verified every quickstart step against real code, removed bogus "python tui.py = selector" step, added Preserve control. Guard stopped at gate, combined eval 100, both verdicts KEEP (commits 2fbdf92, fc4816b, pushed). Outcomes recorded. Chain skipped (queue depth 2, no duplicates). Queue will not idle.
 
