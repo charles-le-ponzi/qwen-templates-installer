@@ -55,6 +55,35 @@ FAMILIES = {
     },
 }
 
+# --- JSON output mode (round 41) ------------------------------------------
+# One stable envelope for every --json mode. Same shape for 0, 1, or N
+# results:
+#   {"ok": <bool>, "mode": "<verify|fix|check-updates|batch|install>",
+#    "data": <mode-specific>, "error": null or {"message": "..."}}
+# Rules:
+#   - stdout carries ONLY the JSON document. All other text goes to stderr.
+#   - "ok" mirrors the exit code: rc 0 -> true, non-zero -> false.
+#   - Fields you cannot compute are omitted, never placeholder strings.
+#   - Empty computed collections are [].
+# The modes take an explicit json_mode parameter (default False), so the
+# text output is unchanged unless --json is passed.
+
+
+def json_emit(mode, ok, data=None, error=None):
+    """Print the one JSON envelope that --json modes write to stdout.
+
+    `mode` names the mode that ran. `ok` is True on success (it mirrors
+    the exit code). `data` is the mode payload: a dict whose values use
+    [] for empty collections and omit fields that cannot be computed.
+    `error` is null, or {"message": "..."} when the run could not finish.
+    This is the only thing printed on stdout in JSON mode; it never
+    raises and returns nothing.
+    """
+    doc = {"ok": bool(ok), "mode": mode,
+           "data": data if data is not None else {},
+           "error": error}
+    print(json.dumps(doc, ensure_ascii=False))
+
 
 def http_get(url, token=None, as_bytes=True):
     req = urllib.request.Request(url, headers={"User-Agent": "qwen-templates-installer"})
@@ -254,7 +283,7 @@ def _read_local_pack(pack_dir):
     return local, manifest_ok
 
 
-def run_check_updates(env_file=None):
+def run_check_updates(env_file=None, json_mode=False):
     """--check-updates: compare installed packs against upstream. Read-only.
 
     For every family that has a pack installed locally, fetch the upstream
@@ -266,12 +295,46 @@ def run_check_updates(env_file=None):
 
     Returns 0 when every installed pack is up-to-date, 1 when an update is
     available or the check could not complete.
+
+    json_mode=True prints exactly one JSON document on stdout (every other
+    line goes to stderr) and keeps the same return code. The envelope
+    shape is documented at json_emit(). Default False keeps the text
+    output byte-identical.
     """
     for _s in (sys.stdout, sys.stderr):
         try:
             _s.reconfigure(encoding="utf-8", errors="replace")
         except Exception:
             pass
+    real_stdout = sys.stdout
+    if json_mode:
+        sys.stdout = sys.stderr  # JSON mode: every prose line goes to stderr
+    payload = {"families": [], "counts": None, "error": None}
+    try:
+        rc = _check_updates_pass(env_file, payload)
+    except SystemExit as e:  # only reachable in JSON mode (env-file errors)
+        if not json_mode:
+            raise
+        payload["error"] = {"message": e.code if isinstance(e.code, str)
+                            else "check could not start"}
+        rc = 1
+    finally:
+        sys.stdout = real_stdout
+    if json_mode:
+        data = dict(payload["counts"] or {})
+        data["families"] = payload["families"]
+        json_emit("check-updates", rc == 0, data, payload["error"])
+    return rc
+
+
+def _check_updates_pass(env_file, payload):
+    """The version-check pass itself. Returns the exit code (0 or 1).
+
+    `payload` (a dict) collects the --json data: payload["families"] gets
+    one record per installed family, payload["counts"] the summary counts
+    and payload["error"] a message when the run cannot start. Text mode
+    never reads payload, so its output is unchanged.
+    """
     token = None
     if env_file or os.environ.get("HF_TOKEN"):
         import argparse as _ap
@@ -280,6 +343,7 @@ def run_check_updates(env_file=None):
     print(" pack version check - local packs vs upstream")
     print("=" * 60)
     n_checked = n_update = n_fail = 0
+    fams = payload["families"]
     for fam_key in sorted(FAMILIES):
         fam = FAMILIES[fam_key]
         label = fam["pack_subdir"]
@@ -291,6 +355,11 @@ def run_check_updates(env_file=None):
         local, manifest_ok = _read_local_pack(pack_dir)
         if not manifest_ok:
             n_update += 1
+            fams.append({"family_key": fam_key, "family": label,
+                         "verdict": "update-available",
+                         "local_revision": local.get("revision"),
+                         "upstream_revision": None,
+                         "detail": "local manifest.json is missing or corrupt"})
             print(f"[check] {label}: UPDATE AVAILABLE - local manifest.json "
                   "is missing or corrupt")
             print(f"[check]        update path: python caplift_setup.py "
@@ -299,6 +368,10 @@ def run_check_updates(env_file=None):
         upstream, raw, err = _fetch_upstream_manifest(fam, token=token)
         if upstream is None:
             n_fail += 1
+            fams.append({"family_key": fam_key, "family": label,
+                         "verdict": "unknown",
+                         "local_revision": local.get("revision"),
+                         "upstream_revision": None, "detail": err})
             print(f"[check] {label}: WARNING check could not complete - {err}")
             print("[check]        offline or upstream unreachable; "
                   "nothing was changed")
@@ -317,8 +390,12 @@ def run_check_updates(env_file=None):
             except Exception:  # noqa: BLE001 - fallback signal only
                 pass
         verdict, detail = compare_pack_versions(local, up)
+        rec = {"family_key": fam_key, "family": label, "verdict": verdict,
+               "local_revision": local.get("revision"),
+               "upstream_revision": up.get("revision"), "detail": detail}
         if verdict == "update-available":
             n_update += 1
+            fams.append(rec)
             lrev, urev = local.get("revision"), up.get("revision")
             if (isinstance(lrev, int) and not isinstance(lrev, bool)
                     and isinstance(urev, int) and not isinstance(urev, bool)):
@@ -329,6 +406,7 @@ def run_check_updates(env_file=None):
             print(f"[check]        update path: python caplift_setup.py "
                   f"--family {fam_key} --update-packs")
         elif verdict == "up-to-date":
+            fams.append(rec)
             lrev, urev = local.get("revision"), up.get("revision")
             if (isinstance(lrev, int) and not isinstance(lrev, bool)
                     and isinstance(urev, int) and not isinstance(urev, bool)):
@@ -338,9 +416,13 @@ def run_check_updates(env_file=None):
             print(f"[check] {label}: up-to-date ({rev_info})")
         else:
             n_fail += 1
+            fams.append(rec)
             print(f"[check] {label}: WARNING version unknown - {detail}")
             print("[check]        run the installer with --update-packs to "
                   "refresh the pack files")
+    payload["counts"] = {"checked": n_checked,
+                         "up_to_date": n_checked - n_update - n_fail,
+                         "update_available": n_update, "unknown": n_fail}
     print("\n" + "=" * 60)
     if n_checked == 0:
         print("[check] no family packs installed locally - nothing to check.")
@@ -731,7 +813,23 @@ def _jinja_cache_get(cache, fam_key, token):
     return res
 
 
-def verify_one_wrapper(entry, token=None, cache=None):
+def _verify_status_from_detail(detail):
+    """Map a verify detail string to one JSON status word.
+
+    The words are: "missing" (config file not found), "corrupt" (config
+    unreadable/unparseable/malformed) and "tampered" (template content
+    mismatch or wrong field count). Anything else maps to "tampered".
+    """
+    d = detail or ""
+    if d.startswith("config file not found"):
+        return "missing"
+    if ("unreadable" in d or "unparseable" in d or "malformed" in d
+            or "comparison failed" in d):
+        return "corrupt"
+    return "tampered"
+
+
+def verify_one_wrapper(entry, token=None, cache=None, record=None):
     """Read-back verify ONE caplift registry entry. Returns True when OK.
 
     Prints '[verify] OK ...' or a loud '[verify] WARNING ...' with the
@@ -739,11 +837,17 @@ def verify_one_wrapper(entry, token=None, cache=None):
     is caching the re-downloaded jinja into CAPLIFT_DIR so the manual-paste
     fallback has a file to point at. The cache dict (family key -> download
     result) is shared across wrappers so each family's jinja downloads once
-    per run.
+    per run. When `record` is a list, one dict is appended per call with
+    the per-wrapper result for the --json envelope (model_key, wrapper,
+    status, ok, detail); the text output is unchanged either way.
     """
     wrapper_key = entry.get("wrapperModelId", "")
     model_key = entry.get("modelKey", "?")
     if not wrapper_key:
+        if record is not None:
+            record.append({"model_key": model_key, "wrapper": "",
+                           "status": "missing", "ok": False,
+                           "detail": "registry entry has no wrapperModelId"})
         print(f"[verify] WARNING: {model_key}: registry entry has no wrapperModelId")
         return False
     cfg_path = _config_path_for(CFG_ROOT, wrapper_key)
@@ -771,6 +875,10 @@ def verify_one_wrapper(entry, token=None, cache=None):
             fields = data.get("load", {}).get("fields", [])
             n = len([f for f in fields if f.get("key") == "llm.load.promptTemplate"])
         except (OSError, json.JSONDecodeError, AttributeError) as e:
+            if record is not None:
+                record.append({"model_key": model_key, "wrapper": wrapper_key,
+                               "status": "corrupt", "ok": False,
+                               "detail": f"config unreadable ({e})"})
             print(f"[verify] WARNING: {model_key}: config unreadable ({e})")
             print("[verify]        manual fallback: re-run the installer, or set Prompt")
             print("[verify]        Template to Manual Jinja and paste the raw jinja from:")
@@ -778,11 +886,19 @@ def verify_one_wrapper(entry, token=None, cache=None):
                 print(f"[verify]        https://huggingface.co/{f['hf_repo']}/resolve/main/chat_template.jinja")
             return False
         if n == 1:
+            if record is not None:
+                record.append({"model_key": model_key, "wrapper": wrapper_key,
+                               "status": "offline", "ok": True,
+                               "detail": "promptTemplate attached; content not compared (jinja offline)"})
             print(f"[verify] WARNING: {model_key}: promptTemplate attached, but the jinja")
             print("[verify]        could not be re-downloaded; content NOT compared.")
             print("[verify]        manual fallback if inference looks wrong: set Prompt")
             print("[verify]        Template to Manual Jinja and paste the raw file.")
             return True  # attached; comparison impossible -> not a failure
+        if record is not None:
+            record.append({"model_key": model_key, "wrapper": wrapper_key,
+                           "status": "offline", "ok": False,
+                           "detail": f"{n} promptTemplate field(s) (expected 1); jinja could not be re-downloaded"})
         print(f"[verify] WARNING: {model_key}: {n} promptTemplate field(s) "
               f"(expected 1); jinja could not be re-downloaded")
         print("[verify]        manual fallback: re-run the installer, or set Prompt")
@@ -792,6 +908,9 @@ def verify_one_wrapper(entry, token=None, cache=None):
         return False
     ok, detail, text, fam_key = best
     if ok:
+        if record is not None:
+            record.append({"model_key": model_key, "wrapper": wrapper_key,
+                           "status": "ok", "ok": True, "detail": detail})
         print(f"[verify] OK: {model_key}: {detail} (wrapper {wrapper_key}, "
               f"family {fam_key})")
         return True
@@ -804,6 +923,10 @@ def verify_one_wrapper(entry, token=None, cache=None):
             jdst.write_text(text, encoding="utf-8")
         except OSError:
             jdst = None
+    if record is not None:
+        record.append({"model_key": model_key, "wrapper": wrapper_key,
+                       "status": _verify_status_from_detail(detail),
+                       "ok": False, "detail": detail})
     print(f"[verify] WARNING: {model_key}: {detail} (wrapper {wrapper_key})")
     print("[verify]        manual fallback: in LM Studio open the wrapper's settings,")
     print("[verify]        set Prompt Template to Manual Jinja and paste the raw file:")
@@ -817,18 +940,23 @@ def verify_one_wrapper(entry, token=None, cache=None):
     return False
 
 
-def fix_one_wrapper(entry, token=None, cache=None):
+def fix_one_wrapper(entry, token=None, cache=None, record=None):
     """Repair ONE failed wrapper: re-attach the template, then re-verify.
 
     Uses the idempotent attach_template() (replaces any existing
     llm.load.promptTemplate field, keeps every other field) and the same
     family detection as verify_one_wrapper. Returns True when the wrapper
     verifies after the repair. Never raises: an unfixable wrapper is
-    reported as still-broken, not a crash.
+    reported as still-broken, not a crash. When `record` is a list, one
+    dict is appended per call with the repair outcome for the --json
+    envelope (model_key, wrapper, ok, detail); text output is unchanged.
     """
     wrapper_key = entry.get("wrapperModelId", "")
     model_key = entry.get("modelKey", "?")
     if not wrapper_key:
+        if record is not None:
+            record.append({"model_key": model_key, "wrapper": "", "ok": False,
+                           "detail": "registry entry has no wrapperModelId"})
         print(f"[verify] WARNING: {model_key}: registry entry has no wrapperModelId")
         return False
     probe = {"displayName": wrapper_key, "path": entry.get("targetDir", ""),
@@ -851,40 +979,121 @@ def fix_one_wrapper(entry, token=None, cache=None):
             jdst.write_text(text, encoding="utf-8")
             attach_template(CFG_ROOT, wrapper_key, jdst)
         except Exception as e:  # noqa: BLE001 - repair must never crash the run
+            if record is not None:
+                record.append({"model_key": model_key, "wrapper": wrapper_key,
+                               "ok": False, "detail": f"repair failed ({e})"})
             print(f"[fix] WARNING: {model_key}: repair failed ({e}); manual "
                   f"fallback: paste the jinja into the wrapper's Prompt Template")
             return False
         ok, detail = _check_attached_against(cfg_path, text)
         if ok:
+            if record is not None:
+                record.append({"model_key": model_key, "wrapper": wrapper_key,
+                               "ok": True,
+                               "detail": f"re-attached and re-verified (family {k})"})
             print(f"[fix] OK: {model_key}: re-attached and re-verified "
                   f"(family {k})")
             return True
     if not any_dl:
+        if record is not None:
+            record.append({"model_key": model_key, "wrapper": wrapper_key,
+                           "ok": False,
+                           "detail": "no jinja could be re-downloaded"})
         print(f"[fix] WARNING: {model_key}: still broken - no jinja could be "
               f"re-downloaded; retry when online, or paste the jinja manually "
               f"into the wrapper's Prompt Template")
     else:
+        if record is not None:
+            record.append({"model_key": model_key, "wrapper": wrapper_key,
+                           "ok": False,
+                           "detail": "still broken after re-attach"})
         print(f"[fix] WARNING: {model_key}: still broken after re-attach (no "
               f"candidate family verified); manual fallback: paste the jinja "
               f"into the wrapper's Prompt Template")
     return False
 
 
-def run_verify(model_key=None, env_file=None, fix=False):
+def run_verify(model_key=None, env_file=None, fix=False, json_mode=False):
     """Verify-only mode: check existing wrappers' configs, install nothing.
 
     With fix=True, wrappers that fail verification are re-attached (repair
     mode) and re-verified; a fixed/still-broken summary is printed.
     Returns 0 when every checked wrapper verified, 1 otherwise.
+
+    json_mode=True prints exactly one JSON document on stdout (every other
+    line goes to stderr) and keeps the same return code. The envelope
+    shape is documented at json_emit(). Default False keeps the text
+    output byte-identical.
     """
     for _s in (sys.stdout, sys.stderr):
         try:
             _s.reconfigure(encoding="utf-8", errors="replace")
         except Exception:
             pass
+    real_stdout = sys.stdout
+    if json_mode:
+        sys.stdout = sys.stderr  # JSON mode: every prose line goes to stderr
+    payload = {"entries": [], "fix_entries": [], "error": None}
+    try:
+        rc = _verify_pass(model_key, env_file, fix, payload)
+    except SystemExit as e:  # only reachable in JSON mode (env-file errors)
+        if not json_mode:
+            raise
+        payload["error"] = {"message": e.code if isinstance(e.code, str)
+                            else "verify could not start"}
+        rc = 1
+    finally:
+        sys.stdout = real_stdout
+    if json_mode:
+        entries = payload["entries"]
+        if fix:
+            # One final record per wrapper: pass-1 survivors stay as they
+            # are; every pass-1 failure is replaced by its repair outcome
+            # (fix records arrive in the same order as the failed wrappers).
+            final = []
+            fi = 0
+            for e in entries:
+                if e.get("ok"):
+                    final.append({"model_key": e.get("model_key"),
+                                  "wrapper": e.get("wrapper"), "ok": True,
+                                  "repaired": False, "detail": e.get("detail")})
+                else:
+                    fr = payload["fix_entries"][fi] if fi < len(payload["fix_entries"]) else None
+                    fi += 1
+                    final.append({"model_key": (fr or e).get("model_key"),
+                                  "wrapper": (fr or e).get("wrapper"),
+                                  "ok": bool(fr.get("ok")) if fr else False,
+                                  "repaired": True,
+                                  "detail": fr.get("detail") if fr
+                                  else "no repair record"})
+            fixed = sum(1 for fr in payload["fix_entries"] if fr.get("ok"))
+            still = len(payload["fix_entries"]) - fixed
+            data = {"checked": len(final), "fixed": fixed,
+                    "still_broken": still, "entries": final}
+        else:
+            counts = {"ok": 0, "tampered": 0, "missing": 0,
+                      "offline": 0, "corrupt": 0}
+            for e in entries:
+                s = e.get("status", "tampered")
+                counts[s] = counts.get(s, 0) + 1
+            data = {"checked": len(entries), "counts": counts,
+                    "entries": entries}
+        json_emit("fix" if fix else "verify", rc == 0, data, payload["error"])
+    return rc
+
+
+def _verify_pass(model_key, env_file, fix, payload):
+    """The verify/fix pass itself. Returns the exit code (0 or 1).
+
+    `payload` (a dict) collects the --json data: payload["entries"] gets
+    one record per wrapper and payload["error"] an error message when the
+    run cannot complete. Text mode never reads payload, so its output is
+    unchanged. See run_verify() for the contract.
+    """
     try:
         reg = json.loads(CAPLIFT_REGISTRY.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
+        payload["error"] = {"message": f"caplift registry not found/unreadable: {CAPLIFT_REGISTRY}"}
         print(f"[verify] WARNING: caplift registry not found/unreadable: {CAPLIFT_REGISTRY}")
         print("[verify]        nothing to verify (no wrappers tracked?). Run the installer first.")
         return 1
@@ -892,6 +1101,7 @@ def run_verify(model_key=None, env_file=None, fix=False):
     if model_key:
         entries = [w for w in entries if w.get("modelKey") == model_key]
         if not entries:
+            payload["error"] = {"message": f"--model-key {model_key} not in the caplift registry"}
             print(f"[verify] WARNING: --model-key {model_key} not in the caplift registry")
             return 1
     if not entries:
@@ -905,8 +1115,10 @@ def run_verify(model_key=None, env_file=None, fix=False):
             if fix else "config read-back, no installs")
     print(f"[verify] checking {len(entries)} wrapped model(s) ({mode})")
     cache = {}
+    rec = payload["entries"]  # structured results for the --json envelope
     # Pass 1: verify every wrapper (verify-only semantics, read-only).
-    oks = [verify_one_wrapper(w, token=token, cache=cache) for w in entries]
+    oks = [verify_one_wrapper(w, token=token, cache=cache, record=rec)
+           for w in entries]
     n_ok = sum(1 for o in oks if o)
     if not fix:
         print(f"\n[verify] {n_ok}/{len(oks)} wrapper(s) verified")
@@ -915,8 +1127,9 @@ def run_verify(model_key=None, env_file=None, fix=False):
     # pass 1, then re-verify it (cache is warm: no extra downloads).
     failed = [w for w, o in zip(entries, oks) if not o]
     n_fixed = 0
+    frec = payload["fix_entries"]  # repair outcomes, same order as `failed`
     for w in failed:
-        if fix_one_wrapper(w, token=token, cache=cache):
+        if fix_one_wrapper(w, token=token, cache=cache, record=frec):
             n_fixed += 1
     still = len(failed) - n_fixed
     print(f"\n[verify] {n_ok + n_fixed}/{len(oks)} wrapper(s) verified "
@@ -1082,7 +1295,8 @@ def run_uninstall(model_key=None, assume_yes=False):
 
 def run_install(family=None, model_key=None, dry_run=False, no_wrap=False,
                 no_attach=False, update_packs=False, force_wrap=False,
-                env_file=None, batch=None, all_families=False, verbose=True):
+                env_file=None, batch=None, all_families=False, verbose=True,
+                json_mode=False):
     """Run the full install. Returns 0 on success, non-zero on failure/quit.
 
     Shared by the CLI (main) and the TUI (tui.py). When `family`/`model_key`
@@ -1090,6 +1304,8 @@ def run_install(family=None, model_key=None, dry_run=False, no_wrap=False,
     `verbose=False` suppresses the banner (the TUI draws its own).
     `batch` (comma-separated model keys) or `all_families=True` delegate to
     run_batch(): multiple packs installed in one run with progress tracking.
+    `json_mode=True` is passed through to run_batch() for the batch paths;
+    a plain (non-batch) install has no JSON mode and fails loudly instead.
     """
     ap = argparse.ArgumentParser(description="Install ponzles CapLift packs + wrap a GGUF")
     ap.add_argument("--family", choices=list(FAMILIES), help="skip the family menu")
@@ -1122,12 +1338,28 @@ def run_install(family=None, model_key=None, dry_run=False, no_wrap=False,
     # Batch mode: hand the whole run to run_batch() (progress + summary).
     if batch is not None or all_families:
         if model_key:
-            print("ERROR: --model-key cannot be combined with --batch/--all-families")
+            msg = "--model-key cannot be combined with --batch/--all-families"
+            if json_mode:
+                json_emit("batch", False,
+                          {"total": 0, "ok": 0, "failed": 0, "items": []},
+                          {"message": msg})
+                return 1
+            print(f"ERROR: {msg}")
             return 1
         return run_batch(model_keys=batch, family=family, dry_run=dry_run,
                          no_wrap=no_wrap, no_attach=no_attach,
                          update_packs=update_packs, force_wrap=force_wrap,
-                         env_file=env_file, all_families=all_families)
+                         env_file=env_file, all_families=all_families,
+                         json_mode=json_mode)
+
+    if json_mode:
+        # --json covers the verify/fix/check-updates/batch modes; a plain
+        # install has no JSON envelope. main() rejects this combination
+        # earlier; the guard keeps direct callers from failing silently.
+        print("ERROR: --json needs --verify, --fix, --check-updates, --batch "
+              "or --all-families (plain install has no JSON mode)",
+              file=sys.stderr)
+        return 2
 
     # Fix stdout/stderr encoding so non-ASCII model paths / caplift output
     # (CJK, etc.) never crash on a redirected pipe under a legacy code page.
@@ -1409,7 +1641,7 @@ def batch_family_for_key(model_key, models, tracked):
 
 def run_batch(model_keys=None, family=None, dry_run=False, no_wrap=False,
               no_attach=False, update_packs=False, force_wrap=False,
-              env_file=None, all_families=False):
+              env_file=None, all_families=False, json_mode=False):
     """Install multiple template packs in one run, with per-item progress.
 
     `model_keys` is a list of caplift model keys (or a comma-separated
@@ -1419,16 +1651,15 @@ def run_batch(model_keys=None, family=None, dry_run=False, no_wrap=False,
     installed instead. A failing item never aborts the run; the final
     summary reports how many items succeeded vs failed. Returns 0 when every
     item succeeded (an empty plan is a no-op success), 1 otherwise.
+
+    json_mode=True prints exactly one JSON document on stdout (every other
+    line goes to stderr) and keeps the same return code. The envelope
+    shape is documented at json_emit(). Default False keeps the text
+    output byte-identical.
     """
     if isinstance(model_keys, str):
         model_keys = parse_batch_keys(model_keys)
     model_keys = list(model_keys or [])
-
-    if all_families and family:
-        print("ERROR: --all-families cannot be combined with --family "
-              "(it installs every family)")
-        return 1
-
     # Fix stdout/stderr encoding once for the whole batch (same guard as
     # run_install: non-ASCII paths must never crash a redirected pipe).
     for _s in (sys.stdout, sys.stderr):
@@ -1436,20 +1667,62 @@ def run_batch(model_keys=None, family=None, dry_run=False, no_wrap=False,
             _s.reconfigure(encoding="utf-8", errors="replace")
         except Exception:
             pass
+    real_stdout = sys.stdout
+    if json_mode:
+        sys.stdout = sys.stderr  # JSON mode: every prose line goes to stderr
+    payload = {"items": [], "error": None}
+    try:
+        rc = _batch_pass(model_keys, family, dry_run, no_wrap, no_attach,
+                         update_packs, force_wrap, env_file, all_families,
+                         payload)
+    except SystemExit as e:  # a run_install item died (env-file, download)
+        if not json_mode:
+            raise
+        payload["error"] = {"message": e.code if isinstance(e.code, str)
+                            else "batch could not start"}
+        rc = 1
+    finally:
+        sys.stdout = real_stdout
+    if json_mode:
+        items = payload["items"]
+        nok = sum(1 for it in items if it.get("ok"))
+        data = {"total": len(items), "ok": nok, "failed": len(items) - nok,
+                "items": items}
+        json_emit("batch", rc == 0, data, payload["error"])
+    return rc
+
+
+def _batch_pass(model_keys, family, dry_run, no_wrap, no_attach,
+                update_packs, force_wrap, env_file, all_families, payload):
+    """The batch pass itself. Returns the exit code (0 or 1).
+
+    `payload` (a dict) collects the --json data: payload["items"] gets one
+    record per planned item and payload["error"] a message when the run
+    cannot start. Text mode never reads payload, so its output is
+    unchanged. See run_batch() for the contract.
+    """
+    if all_families and family:
+        payload["error"] = {"message": "--all-families cannot be combined with --family (it installs every family)"}
+        print("ERROR: --all-families cannot be combined with --family "
+              "(it installs every family)")
+        return 1
 
     print("=" * 60)
     print(" ponzles chat-template packs - CapLift installer (batch mode)")
     print("=" * 60)
 
     if not LMS_DIR.exists():
+        payload["error"] = {"message": f"LM Studio directory not found: {LMS_DIR}"}
         print(f"ERROR: LM Studio directory not found: {LMS_DIR}")
         return 1
     lms = find_lms()
     if not lms:
+        payload["error"] = {"message": "lms.exe not found (LM Studio CLI). Install LM Studio first."}
         print("ERROR: lms.exe not found (LM Studio CLI). Install LM Studio first.")
         return 1
 
     if family and family not in FAMILIES:
+        payload["error"] = {"message": f"unknown family {family!r}; valid: {', '.join(FAMILIES)}"}
         print(f"ERROR: unknown family {family!r}; valid: {', '.join(FAMILIES)}")
         return 1
 
@@ -1457,6 +1730,7 @@ def run_batch(model_keys=None, family=None, dry_run=False, no_wrap=False,
     # --all-families. dry-run without caplift installed cannot list models;
     # batch mode needs the lists, so fail loudly instead of guessing.
     if dry_run and not CAPLIFT_EXE.exists():
+        payload["error"] = {"message": "caplift not installed; batch mode needs model listings to resolve families"}
         print("[note] caplift not installed; batch mode needs model listings "
               "to resolve families - install caplift or run a single --family "
               "--dry-run instead")
@@ -1466,6 +1740,7 @@ def run_batch(model_keys=None, family=None, dry_run=False, no_wrap=False,
         models = caplift_json(caplift, lms, "--available").get("availableModels", [])
         tracked = caplift_json(caplift, lms).get("wrappedModels", [])
     except SystemExit as e:
+        payload["error"] = {"message": str(e)}
         print(f"ERROR: {e}")
         return 1
 
@@ -1476,6 +1751,7 @@ def run_batch(model_keys=None, family=None, dry_run=False, no_wrap=False,
                 plan.append((fk, m.get("modelKey", "")))
     else:
         if not model_keys:
+            payload["error"] = {"message": "--batch needs model keys (comma-separated), or use --all-families"}
             print("ERROR: --batch needs model keys (comma-separated), or use "
                   "--all-families")
             return 1
@@ -1483,6 +1759,7 @@ def run_batch(model_keys=None, family=None, dry_run=False, no_wrap=False,
         for k in model_keys:
             fk = family or batch_family_for_key(k, models, tracked)
             if not fk:
+                payload["error"] = {"message": f"--batch key {k!r} matches no known family (pass --family to pin one)"}
                 print(f"ERROR: --batch key {k!r} matches no known family "
                       f"(pass --family to pin one)")
                 return 1
@@ -1495,6 +1772,7 @@ def run_batch(model_keys=None, family=None, dry_run=False, no_wrap=False,
     total = len(plan)
     ok = failed = 0
     failures = []
+    items = payload["items"]
     for i, (fk, key) in enumerate(plan, 1):
         fam = FAMILIES[fk]
         print(f"\n[batch {i}/{total}] {fam['label']} - {key}")
@@ -1502,6 +1780,8 @@ def run_batch(model_keys=None, family=None, dry_run=False, no_wrap=False,
                          no_wrap=no_wrap, no_attach=no_attach,
                          update_packs=update_packs, force_wrap=force_wrap,
                          env_file=env_file, verbose=False)
+        items.append({"model_key": key, "family": fk, "ok": rc == 0,
+                      "exit_code": rc})
         if rc == 0:
             ok += 1
             print(f"[batch {i}/{total}] OK: {key}")
@@ -1562,15 +1842,36 @@ def main():
                          "Exit 0 when all installed packs are up-to-date, "
                          "1 when an update is available or the check could "
                          "not complete (offline)")
+    ap.add_argument("--json", action="store_true",
+                    help="machine-readable output for scripts: with --verify, "
+                         "--fix, --check-updates, --batch or --all-families, "
+                         "print exactly one JSON document on stdout (all "
+                         "other text goes to stderr). Exit codes do not "
+                         "change. Not valid with --uninstall or --tui")
     ap.add_argument("--tui", action="store_true", help="launch the interactive TUI (tui.py)")
     args = ap.parse_args()
+    if args.json:
+        # --json composes with the machine-readable modes only. Every other
+        # combination fails loudly here, before any run starts.
+        if args.uninstall:
+            raise SystemExit("ERROR: --json cannot be combined with --uninstall")
+        if args.tui:
+            raise SystemExit("ERROR: --json cannot be combined with --tui")
+        if not (args.verify or args.fix or args.check_updates
+                or args.batch is not None or args.all_families):
+            raise SystemExit("ERROR: --json needs one of --verify, --fix, "
+                             "--check-updates, --batch or --all-families")
+        if args.model_key and (args.batch is not None or args.all_families):
+            raise SystemExit("ERROR: --model-key cannot be combined with "
+                             "--batch/--all-families")
     if args.uninstall:
         raise SystemExit(run_uninstall(model_key=args.model_key, assume_yes=args.yes))
     if args.verify or args.fix:
         raise SystemExit(run_verify(model_key=args.model_key, env_file=args.env_file,
-                                    fix=args.fix))
+                                    fix=args.fix, json_mode=args.json))
     if args.check_updates:
-        raise SystemExit(run_check_updates(env_file=args.env_file))
+        raise SystemExit(run_check_updates(env_file=args.env_file,
+                                           json_mode=args.json))
     if args.tui:
         raise SystemExit(run_tui())
     raise SystemExit(run_install(
@@ -1578,7 +1879,7 @@ def main():
         no_wrap=args.no_wrap, no_attach=args.no_attach,
         update_packs=args.update_packs, force_wrap=args.force_wrap,
         env_file=args.env_file, batch=args.batch,
-        all_families=args.all_families))
+        all_families=args.all_families, json_mode=args.json))
 
 
 def run_tui():

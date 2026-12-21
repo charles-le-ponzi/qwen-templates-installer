@@ -3103,6 +3103,337 @@ def t_clean_machine_install():
             "HF_TOKEN removed, all writes inside the temp dir")
 
 
+# 42. Feature: --json output mode (round 41). Every machine-readable mode
+#     (--verify, --fix, --check-updates, --batch) prints exactly one JSON
+#     envelope on stdout - {"ok", "mode", "data", "error"} - the same shape
+#     for 0, 1, or N results. All prose goes to stderr, exit codes never
+#     change, and the text output without --json stays byte-identical.
+#     Hermetic: registry/configs/hub live in a temp dir; _download_jinja_text
+#     and http_get are faked (no network); the caplift listings and
+#     run_install are stubbed for the batch path; HF_TOKEN removed. CLI
+#     surface: --json in --help; invalid combos (--uninstall, --tui, no
+#     mode, --model-key with --batch) fail loudly with rc != 0 and a clear
+#     stderr message while stdout stays empty.
+def t_json_mode():
+    import io as _io
+    import urllib.error
+    sys.path.insert(0, str(ROOT))
+    import caplift_setup as cs
+    import inspect
+    for name in ("json_emit", "_verify_pass", "_check_updates_pass",
+                 "_batch_pass"):
+        if getattr(cs, name, None) is None:
+            raise AssertionError(f"{name} not implemented")
+    for fn in (cs.run_verify, cs.run_check_updates, cs.run_batch,
+               cs.run_install):
+        if "json_mode" not in inspect.signature(fn).parameters:
+            raise AssertionError(f"{fn.__name__}() has no json_mode parameter")
+
+    KEYS = {"ok", "mode", "data", "error"}  # the one stable envelope shape
+
+    def parse(out):
+        # The whole stdout must be exactly one JSON document; no prose,
+        # no ANSI codes, and the four envelope keys always present.
+        doc = json.loads(out)
+        assert set(doc) == KEYS, f"envelope keys {set(doc)} != {KEYS}"
+        assert isinstance(doc["ok"], bool)
+        assert isinstance(doc["mode"], str) and doc["mode"]
+        assert doc["error"] is None or (isinstance(doc["error"], dict)
+                                        and "message" in doc["error"])
+        assert "\x1b" not in out, "ANSI codes in JSON stdout"
+        return doc
+
+    jinja_text = "{#- t -#}\nhello\n"
+    saved_token = os.environ.pop("HF_TOKEN", None)
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        reg_path = root / "registry.json"
+        cfg_root = root / "cfg"
+        caplift_dir = root / "caplift"
+        entries = [
+            {"modelKey": "local/good-1", "wrapperModelId": "local/wrap-3",
+             "targetDir": "", "baseModelId": "ponzles/qwen3.8-27b"},
+            {"modelKey": "local/tampered-1", "wrapperModelId": "local/wrap-1",
+             "targetDir": "", "baseModelId": "ponzles/qwen4-35b-a3b"},
+            {"modelKey": "local/missing-1", "wrapperModelId": "local/wrap-2",
+             "targetDir": "", "baseModelId": "ponzles/qwen4-35b-a3b"},
+        ]
+        reg_path.write_text(json.dumps({"wrappedModels": entries}), encoding="utf-8")
+        # good-1 attached correctly; tampered-1 attached then clobbered;
+        # missing-1 has no config at all
+        j1 = root / "tpl.jinja"
+        j1.write_text(jinja_text, encoding="utf-8")
+        cs.attach_template(cfg_root, "local/wrap-3", j1)
+        cs.attach_template(cfg_root, "local/wrap-1", j1)
+        p1 = cfg_root / "local" / "wrap-1.json"
+        data = json.loads(p1.read_text(encoding="utf-8"))
+        data["load"]["fields"][0]["value"]["jinjaPromptTemplate"]["template"] = "clobbered"
+        p1.write_text(json.dumps(data), encoding="utf-8")
+
+        real_dl = cs._download_jinja_text
+        real_reg, real_cfg, real_cap = cs.CAPLIFT_REGISTRY, cs.CFG_ROOT, cs.CAPLIFT_DIR
+        cs.CAPLIFT_REGISTRY = reg_path
+        cs.CFG_ROOT = cfg_root
+        cs.CAPLIFT_DIR = caplift_dir
+        cs._download_jinja_text = lambda fam, token=None: (jinja_text, None)
+        shapes = []
+        try:
+            # --- N results: verify --json. rc 1 (2 of 3 broken); stdout is
+            #     pure JSON; all prose on stderr; per-status counts.
+            out, err = _io.StringIO(), _io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = cs.run_verify(json_mode=True)
+            doc = parse(out.getvalue())
+            shapes.append(doc)
+            assert rc == 1 and doc["ok"] is (rc == 0), (rc, doc)
+            assert doc["mode"] == "verify"
+            assert doc["data"]["checked"] == 3
+            assert doc["data"]["counts"] == {"ok": 1, "tampered": 1,
+                                             "missing": 1, "offline": 0,
+                                             "corrupt": 0}, doc["data"]
+            assert len(doc["data"]["entries"]) == 3
+            assert {e["status"] for e in doc["data"]["entries"]} == \
+                {"ok", "tampered", "missing"}
+            assert out.getvalue().count("\n") == 1, "stdout must be one line"
+            assert "[verify] OK" in err.getvalue(), err.getvalue()[-300:]
+            assert "WARNING" in err.getvalue(), err.getvalue()[-300:]
+            # --- 0 results: empty registry -> same shape, rc 0, [] collections
+            reg_path.write_text(json.dumps({"wrappedModels": []}), encoding="utf-8")
+            out, err = _io.StringIO(), _io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = cs.run_verify(json_mode=True)
+            doc0 = parse(out.getvalue())
+            shapes.append(doc0)
+            assert rc == 0 and doc0["ok"] is True and doc0["mode"] == "verify"
+            assert doc0["data"]["checked"] == 0 and doc0["data"]["entries"] == []
+            assert all(v == 0 for v in doc0["data"]["counts"].values())
+            # --- 1 result: single entry -> same shape
+            one = {"modelKey": "local/good-1", "wrapperModelId": "local/wrap-3",
+                   "targetDir": "", "baseModelId": "ponzles/qwen3.8-27b"}
+            reg_path.write_text(json.dumps({"wrappedModels": [one]}), encoding="utf-8")
+            out, err = _io.StringIO(), _io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = cs.run_verify(json_mode=True)
+            doc1 = parse(out.getvalue())
+            shapes.append(doc1)
+            assert rc == 0 and len(doc1["data"]["entries"]) == 1
+            # --- text mode unchanged: same sandbox, no json_mode -> human
+            #     text on stdout, and stdout is not JSON
+            out, err = _io.StringIO(), _io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = cs.run_verify()
+            text_out = out.getvalue()
+            assert rc == 0 and "[verify] 1/1 wrapper(s) verified" in text_out, text_out
+            try:
+                json.loads(text_out)
+                raise AssertionError("text-mode stdout must not parse as JSON")
+            except json.JSONDecodeError:
+                pass
+            # --- fix --json: 2 repaired -> rc 0; offline still-broken -> rc 1
+            reg_path.write_text(json.dumps({"wrappedModels": entries}), encoding="utf-8")
+            out, err = _io.StringIO(), _io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = cs.run_verify(fix=True, json_mode=True)
+            doc = parse(out.getvalue())
+            shapes.append(doc)
+            assert rc == 0 and doc["mode"] == "fix" and doc["ok"] is True
+            assert doc["data"]["fixed"] == 2 and doc["data"]["still_broken"] == 0
+            assert [e["repaired"] for e in doc["data"]["entries"]] == \
+                [False, True, True], doc["data"]["entries"]
+            assert "[fix] summary: 2 fixed, 0 still broken" in err.getvalue()
+            # offline: nothing repairable -> rc 1 and ok false (rc contract kept)
+            cs._download_jinja_text = lambda fam, token=None: (None, "offline")
+            reg_path.write_text(json.dumps({"wrappedModels": [
+                {"modelKey": "local/off-1", "wrapperModelId": "local/wrap-9",
+                 "targetDir": "", "baseModelId": "ponzles/qwen4-35b-a3b"}]}),
+                encoding="utf-8")
+            out, err = _io.StringIO(), _io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = cs.run_verify(fix=True, json_mode=True)
+            doc = parse(out.getvalue())
+            assert rc == 1 and doc["ok"] is False
+            assert doc["data"]["fixed"] == 0 and doc["data"]["still_broken"] == 1
+        finally:
+            cs._download_jinja_text = real_dl
+            cs.CAPLIFT_REGISTRY, cs.CFG_ROOT, cs.CAPLIFT_DIR = real_reg, real_cfg, real_cap
+
+        # --- check-updates --json: sandbox hub + faked network (no network)
+        real_hub, real_http = cs.HUB_MODELS, cs.http_get
+        fail_network = False
+        try:
+            hub = root / "hub" / "models"
+            fam2_dir = hub / "ponzles" / "qwen4-35b-a3b"
+            fam2_dir.mkdir(parents=True)
+            (fam2_dir / "manifest.json").write_text(
+                json.dumps({"type": "hub", "revision": 1}), encoding="utf-8")
+            (fam2_dir / "model.yaml").write_text("model: fake\n", encoding="utf-8")
+            cs.HUB_MODELS = hub
+
+            def fake_http_get(url, token=None, as_bytes=True):
+                if fail_network:
+                    raise urllib.error.URLError("simulated offline")
+                if url.endswith("manifest.json"):
+                    return json.dumps({"type": "hub", "revision": 2}).encode("utf-8")
+                raise AssertionError(f"unexpected fetch: {url}")
+
+            cs.http_get = fake_http_get
+            out, err = _io.StringIO(), _io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = cs.run_check_updates(json_mode=True)
+            doc = parse(out.getvalue())
+            shapes.append(doc)
+            assert rc == 1 and doc["ok"] is False and doc["mode"] == "check-updates"
+            assert doc["data"]["checked"] == 1
+            assert doc["data"]["update_available"] == 1
+            fam = doc["data"]["families"][0]
+            assert fam["verdict"] == "update-available"
+            assert fam["local_revision"] == 1 and fam["upstream_revision"] == 2
+            assert "UPDATE AVAILABLE" in err.getvalue()
+            # 0 results: no packs installed -> same shape, families []
+            for f in fam2_dir.iterdir():
+                f.unlink()
+            fam2_dir.rmdir()
+            out, err = _io.StringIO(), _io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = cs.run_check_updates(json_mode=True)
+            doc = parse(out.getvalue())
+            assert rc == 0 and doc["ok"] is True
+            assert doc["data"]["families"] == [] and doc["data"]["checked"] == 0
+            # offline -> verdict unknown per family, rc 1 kept
+            fam2_dir.mkdir(parents=True)
+            (fam2_dir / "manifest.json").write_text(
+                json.dumps({"type": "hub", "revision": 1}), encoding="utf-8")
+            (fam2_dir / "model.yaml").write_text("model: fake\n", encoding="utf-8")
+            fail_network = True
+            out, err = _io.StringIO(), _io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = cs.run_check_updates(json_mode=True)
+            doc = parse(out.getvalue())
+            assert rc == 1 and doc["ok"] is False
+            assert doc["data"]["families"][0]["verdict"] == "unknown"
+            assert doc["data"]["unknown"] == 1
+        finally:
+            cs.HUB_MODELS, cs.http_get = real_hub, real_http
+
+        # --- batch --json: stubbed environment + run_install (no network)
+        real = (cs.LMS_DIR, cs.find_lms, cs.CAPLIFT_EXE, cs.ensure_caplift,
+                cs.caplift_json, cs.run_install)
+        models = [{"modelKey": "local/q35", "architecture": "qwen35"},
+                  {"modelKey": "local/q4", "architecture": "qwen4exp"}]
+        try:
+            fake_exe = root / "caplift.exe"
+            fake_exe.write_bytes(b"x")
+            cs.LMS_DIR = root
+            cs.find_lms = lambda: "fake-lms"
+            cs.CAPLIFT_EXE = fake_exe
+            cs.ensure_caplift = lambda: str(fake_exe)
+
+            def fake_json(caplift, lms, *extra):
+                if "--available" in extra:
+                    return {"availableModels": models}
+                return {"wrappedModels": []}
+
+            cs.caplift_json = fake_json
+
+            def fake_install(**kw):
+                # one item fails on purpose: the batch must keep going
+                return 0 if kw.get("model_key") != "local/q4" else 1
+
+            cs.run_install = fake_install
+            out, err = _io.StringIO(), _io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = cs.run_batch(model_keys="local/q35,local/q4",
+                                  dry_run=True, json_mode=True)
+            doc = parse(out.getvalue())
+            shapes.append(doc)
+            assert rc == 1 and doc["ok"] is False and doc["mode"] == "batch"
+            assert doc["data"]["total"] == 2 and doc["data"]["ok"] == 1
+            assert doc["data"]["failed"] == 1
+            assert doc["data"]["items"][0] == {"model_key": "local/q35",
+                                               "family": "1", "ok": True,
+                                               "exit_code": 0}, doc["data"]
+            assert doc["data"]["items"][1]["ok"] is False
+            assert doc["data"]["items"][1]["exit_code"] == 1
+            assert "[batch 2/2] FAILED" in err.getvalue()
+            # all-success batch -> rc 0
+            cs.run_install = lambda **kw: 0
+            out, err = _io.StringIO(), _io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = cs.run_batch(model_keys=["local/q35"], dry_run=True,
+                                  json_mode=True)
+            doc = parse(out.getvalue())
+            assert rc == 0 and doc["ok"] is True
+            assert doc["data"]["total"] == 1 and doc["data"]["failed"] == 0
+            # 0 results: empty plan -> same shape, items []
+            cs.caplift_json = lambda caplift, lms, *extra: \
+                {"availableModels": [], "wrappedModels": []}
+            out, err = _io.StringIO(), _io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = cs.run_batch(all_families=True, dry_run=True, json_mode=True)
+            doc = parse(out.getvalue())
+            assert rc == 0 and doc["ok"] is True
+            assert doc["data"]["total"] == 0 and doc["data"]["items"] == []
+            # early failure (unknown family): error set, empty items, rc 1
+            cs.caplift_json = fake_json
+            out, err = _io.StringIO(), _io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = cs.run_batch(model_keys="local/q35", family="9",
+                                  dry_run=True, json_mode=True)
+            doc = parse(out.getvalue())
+            assert rc == 1 and doc["ok"] is False
+            assert doc["error"] and "unknown family" in doc["error"]["message"]
+            assert doc["data"]["items"] == []
+        finally:
+            (cs.LMS_DIR, cs.find_lms, cs.CAPLIFT_EXE, cs.ensure_caplift,
+             cs.caplift_json, cs.run_install) = real
+    if saved_token is not None:
+        os.environ["HF_TOKEN"] = saved_token
+
+    # --- one stable shape across every mode: same four top-level keys
+    assert len(shapes) >= 6, shapes
+    for doc in shapes:
+        assert set(doc) == KEYS, doc
+
+    # --- CLI surface: --json in --help; invalid combos fail loudly with an
+    #     empty stdout (they never start a run); a valid --json verify run
+    #     prints a pure-JSON document. The --verify probe is read-only and
+    #     the model key cannot exist, so it is deterministic on any machine.
+    r = subprocess.run([sys.executable, str(SCRIPT), "--help"],
+                       capture_output=True, text=True, timeout=60,
+                       encoding="utf-8", errors="replace")
+    assert r.returncode == 0 and "--json" in r.stdout, r.stdout[-200:]
+    for argv, needle in (
+            (["--json", "--uninstall"], "cannot be combined with --uninstall"),
+            (["--json", "--tui"], "cannot be combined with --tui"),
+            (["--json"], "--json needs one of"),
+            (["--json", "--batch", "local/x", "--model-key", "local/y"],
+             "cannot be combined with --batch/--all-families")):
+        r = subprocess.run([sys.executable, str(SCRIPT), *argv],
+                           capture_output=True, text=True, timeout=120,
+                           encoding="utf-8", errors="replace")
+        assert r.returncode != 0, f"{argv} must fail loudly: {r.stdout[-200:]}"
+        assert needle in r.stderr, f"{argv}: {r.stderr[-300:]}"
+        assert r.stdout == "", f"{argv} wrote to stdout: {r.stdout[-200:]}"
+    r = subprocess.run([sys.executable, str(SCRIPT), "--verify", "--json",
+                        "--model-key", "local/definitely-not-in-registry"],
+                       capture_output=True, text=True, timeout=120,
+                       encoding="utf-8", errors="replace")
+    assert r.returncode == 1, f"rc={r.returncode}: {(r.stdout + r.stderr)[-300:]}"
+    doc = json.loads(r.stdout)  # pure JSON on stdout even on the error path
+    assert set(doc) == KEYS and doc["mode"] == "verify" and doc["ok"] is False
+    assert doc["error"] and "message" in doc["error"]
+    assert r.stderr.strip(), "prose must appear on stderr"
+    return ("--json: one envelope {ok,mode,data,error} for verify/fix/"
+            "check-updates/batch, stable across 0/1/N results; stdout is "
+            "pure JSON (json.loads on the whole stream, one line, no ANSI), "
+            "prose on stderr; exit codes preserved (rc 1 -> ok false: "
+            "tampered verify, offline fix, update-available, failing batch "
+            "item); text mode without --json still prints human text; "
+            "--json in --help; invalid combos (--uninstall/--tui/no mode/"
+            "--model-key+--batch) fail loudly with empty stdout; hermetic "
+            "(fake downloads, sandbox hub, stubbed caplift/run_install)")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -3152,6 +3483,7 @@ def main():
     check("pack-version-check", t_pack_version_check)
     check("install-progress", t_install_progress)
     check("clean-machine-install", t_clean_machine_install)
+    check("json-mode", t_json_mode)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
