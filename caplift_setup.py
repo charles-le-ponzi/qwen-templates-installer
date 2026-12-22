@@ -15,11 +15,15 @@ import argparse
 import hashlib
 import json
 import os
+import random
 import re
 import shutil
+import socket
+import ssl
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -92,6 +96,89 @@ def http_get(url, token=None, as_bytes=True):
     with urllib.request.urlopen(req, timeout=60) as resp:
         data = resp.read()
     return data if as_bytes else data.decode("utf-8")
+
+
+# --- download retry policy (round 43) --------------------------------------
+# Transient network failures (connection/DNS errors, socket timeouts and
+# resets, HTTP 408/429/500/502/503/504) are retried with bounded
+# exponential backoff + small jitter. Permanent failures (HTTP
+# 401/403/404 and other 4xx, TLS trust errors) are NEVER retried: they
+# fail immediately with their existing guidance. Sleep is injectable so
+# tests can assert the schedule without actually waiting.
+RETRY_ATTEMPTS = 3          # total tries: 1 initial + 2 retries
+RETRY_BASE_DELAY = 0.5      # seconds; schedule ~0.5s, 1s (capped, +jitter)
+RETRY_MAX_DELAY = 2.0
+RETRYABLE_CODES = frozenset({408, 429, 500, 502, 503, 504})
+RETRY_JITTER = 0.1          # +/- 10% of the computed delay
+
+
+def _is_transient(exc):
+    """True when `exc` is a transient network failure worth retrying.
+
+    Retried: URLError wrapping connection/DNS/socket problems (anything
+    that is not a TLS trust error) and HTTPError 408/429/500/502/503/504.
+    Never retried: HTTPError 401/403/404 (and other non-retryable codes),
+    TLS certificate trust errors, and any non-network exception.
+    """
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code in RETRYABLE_CODES
+    if isinstance(exc, urllib.error.URLError):
+        reason = exc.reason
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            return False  # certificate trust problem: retrying cannot fix it
+        return True       # DNS failure, connection refused/reset, timeout...
+    if isinstance(exc, (socket.timeout, ConnectionError, TimeoutError)):
+        return True
+    return False
+
+
+def _retry_delay(attempt):
+    """Backoff delay in seconds before retry number `attempt` (1-based).
+
+    Exponential (RETRY_BASE_DELAY * 2**(attempt-1)), capped at
+    RETRY_MAX_DELAY, plus up to RETRY_JITTER of random jitter. Pure
+    apart from the jitter draw, so tests can pin the schedule.
+    """
+    delay = min(RETRY_BASE_DELAY * (2 ** (attempt - 1)), RETRY_MAX_DELAY)
+    return delay * (1.0 + random.uniform(-RETRY_JITTER, RETRY_JITTER))
+
+
+def _download_guidance(exc):
+    """Clear guidance text for an exhausted download (no traceback).
+
+    Distinguishes 'offline / unreachable' (DNS, connection, timeout) from
+    'server error' (HTTP 5xx/408/429) so the user knows what to check.
+    The HTTP code itself is added by the caller when known.
+    """
+    if isinstance(exc, urllib.error.HTTPError):
+        return ("server error - this is usually temporary; check the "
+                "upstream repo status and re-run")
+    return ("network unreachable - check your connectivity and re-run; "
+            "downloads resume from cache (already-downloaded files are kept)")
+
+
+def http_get_with_retry(url, token=None, as_bytes=True, sleep=None):
+    """http_get() with bounded retry on transient failures only.
+
+    Returns the response like http_get(). Raises the LAST exception
+    unchanged when every attempt failed transiently (callers turn it into
+    guidance), or immediately on a permanent failure (401/403/404, TLS
+    trust). `sleep` is injectable for tests (default time.sleep, resolved
+    at call time so it can be stubbed).
+    """
+    if sleep is None:
+        sleep = time.sleep
+    last = None
+    for attempt in range(1, RETRY_ATTEMPTS + 1):
+        try:
+            return http_get(url, token=token, as_bytes=as_bytes)
+        except Exception as exc:  # noqa: BLE001 - classified below
+            last = exc
+            if not _is_transient(exc):
+                raise
+            if attempt < RETRY_ATTEMPTS:
+                sleep(_retry_delay(attempt))
+    raise last
 
 
 def load_token(args):
@@ -169,7 +256,7 @@ def ensure_packs(fam, token, update):
             continue
         url = f"https://huggingface.co/{fam['hf_repo']}/resolve/main/lm-studio/{fam['pack_subdir']}/{f}"
         try:
-            data = http_get(url, token=token)
+            data = http_get_with_retry(url, token=token)
             dst.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
             print(f"[pack] {f} -> {dst}")
@@ -183,7 +270,13 @@ def ensure_packs(fam, token, update):
                     "The repo may be private, or your HF_TOKEN missing/invalid/expired. "
                     "Set HF_TOKEN (or --env-file), or run after the repo is public."
                 )
-            raise SystemExit(f"ERROR downloading {f}: HTTP {e.code}")
+            # Transient HTTP failure (retries already exhausted): guidance.
+            raise SystemExit(f"ERROR downloading {f}: HTTP {e.code} - "
+                             f"{_download_guidance(e)}")
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            # Offline / connection failure after retries: clear guidance,
+            # still a hard failure (rc 1), never a raw traceback.
+            raise SystemExit(f"ERROR downloading {f}: {_download_guidance(e)}")
         except Exception as e:
             raise SystemExit(f"ERROR downloading {f}: {e}")
     return dst

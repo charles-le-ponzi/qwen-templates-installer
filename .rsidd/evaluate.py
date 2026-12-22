@@ -3434,6 +3434,267 @@ def t_json_mode():
             "(fake downloads, sandbox hub, stubbed caplift/run_install)")
 
 
+# 43. Feature: offline resilience for pack downloads (round 43). Transient
+#     network failures (connection/DNS errors, socket timeouts, HTTP
+#     408/429/5xx) are retried with bounded exponential backoff + jitter;
+#     permanent failures (401/403/404, TLS trust errors) are never retried.
+#     On exhaustion the user gets clear guidance instead of a raw crash.
+#     Hermetic: http_get is faked, sleep is recorded (never real), the hub
+#     dir is a sandbox temp dir. No network anywhere.
+def t_download_retry():
+    import socket
+    import ssl
+    import urllib.error
+    from types import SimpleNamespace
+    sys.path.insert(0, str(ROOT))
+    import caplift_setup as cs
+
+    def http_err(code):
+        return urllib.error.HTTPError("https://x/y", code, "err", {}, None)
+
+    # --- classification: transient vs permanent
+    for code in (408, 429, 500, 502, 503, 504):
+        assert cs._is_transient(http_err(code)), code
+    for code in (400, 401, 403, 404, 418):
+        assert not cs._is_transient(http_err(code)), code
+    assert cs._is_transient(urllib.error.URLError(socket.gaierror("dns")))
+    assert cs._is_transient(urllib.error.URLError(ConnectionResetError()))
+    assert cs._is_transient(socket.timeout("t"))
+    assert cs._is_transient(ConnectionError("x"))
+    assert not cs._is_transient(ValueError("no"))
+    # TLS trust errors are permanent even though they ride on URLError
+    assert not cs._is_transient(urllib.error.URLError(
+        ssl.SSLCertVerificationError("cert verify failed")))
+
+    # --- backoff schedule: deterministic via faked jitter draw. With
+    #     uniform() pinned to +JITTER the delays are exactly base*1.1:
+    #     0.55s, 1.1s, 2.2s (capped at RETRY_MAX_DELAY*1.1). Also pins the
+    #     jitter range so RETRY_JITTER mutants are killed.
+    real_uniform = cs.random.uniform
+    u_calls = []
+
+    def fake_uniform(a, b):
+        u_calls.append((a, b))
+        return 0.1
+
+    cs.random.uniform = fake_uniform
+    try:
+        d1 = cs._retry_delay(1)
+        d2 = cs._retry_delay(2)
+        d3 = cs._retry_delay(3)
+        dcap = cs._retry_delay(9)
+    finally:
+        cs.random.uniform = real_uniform
+    assert abs(d1 - 0.55) < 1e-9, d1
+    assert abs(d2 - 1.1) < 1e-9, d2
+    assert abs(d3 - 2.2) < 1e-9, d3
+    assert abs(dcap - 2.2) < 1e-9, dcap  # capped at RETRY_MAX_DELAY
+    assert u_calls and all(a == -0.1 and b == 0.1 for a, b in u_calls), u_calls
+
+    # --- guidance text: offline vs server error, distinct
+    g_off = cs._download_guidance(urllib.error.URLError("down"))
+    assert "network unreachable" in g_off and "re-run" in g_off, g_off
+    g_srv = cs._download_guidance(http_err(503))
+    assert "server error" in g_srv and "network unreachable" not in g_srv, g_srv
+
+    # --- retry loop: faked http_get + recorded sleep (never real)
+    real_http, real_time = cs.http_get, cs.time
+    slept = []
+    cs.time = SimpleNamespace(sleep=slept.append)
+    try:
+        # success after two transient failures: 3 attempts, 2 sleeps
+        calls = []
+
+        def flaky(url, token=None, as_bytes=True):
+            calls.append(url)
+            if len(calls) < 3:
+                raise urllib.error.URLError("transient")
+            return b"ok"
+
+        cs.http_get = flaky
+        assert cs.http_get_with_retry("https://x/y") == b"ok"
+        assert len(calls) == 3, calls  # hardcoded: kills RETRY_ATTEMPTS mutants
+        assert len(slept) == 2, slept
+        assert 0.45 <= slept[0] <= 0.55 and 0.9 <= slept[1] <= 1.1, slept
+
+        # exhaustion: every attempt transient -> raises the last error
+        calls.clear()
+        slept.clear()
+
+        def always_fail(url, token=None, as_bytes=True):
+            calls.append(url)
+            raise urllib.error.URLError("offline")
+
+        cs.http_get = always_fail
+        try:
+            cs.http_get_with_retry("https://x/y")
+            raise AssertionError("expected exhaustion to raise")
+        except urllib.error.URLError:
+            pass
+        assert len(calls) == cs.RETRY_ATTEMPTS, calls
+        assert len(slept) == cs.RETRY_ATTEMPTS - 1, slept
+
+        # permanent HTTP failure: exactly one attempt, no sleep
+        calls.clear()
+        slept.clear()
+
+        def perm(url, token=None, as_bytes=True):
+            calls.append(url)
+            raise http_err(404)
+
+        cs.http_get = perm
+        try:
+            cs.http_get_with_retry("https://x/y")
+            raise AssertionError("expected 404 to raise")
+        except urllib.error.HTTPError as e:
+            assert e.code == 404
+        assert len(calls) == 1 and slept == [], (calls, slept)
+
+        # TLS trust error: permanent, exactly one attempt, no sleep
+        calls.clear()
+        slept.clear()
+
+        def tls_fail(url, token=None, as_bytes=True):
+            calls.append(url)
+            raise urllib.error.URLError(
+                ssl.SSLCertVerificationError("cert verify failed"))
+
+        cs.http_get = tls_fail
+        try:
+            cs.http_get_with_retry("https://x/y")
+            raise AssertionError("expected TLS error to raise")
+        except urllib.error.URLError:
+            pass
+        assert len(calls) == 1 and slept == [], (calls, slept)
+    finally:
+        cs.http_get, cs.time = real_http, real_time
+
+    # --- ensure_packs: guidance on exhaustion, success-after-retry writes
+    real_hub = cs.HUB_MODELS
+    fam = cs.FAMILIES["2"]
+    real_http = cs.http_get
+    real_time = cs.time
+    slept = []
+    cs.time = SimpleNamespace(sleep=slept.append)
+    with tempfile.TemporaryDirectory() as td:
+        hub = Path(td) / "hub" / "models"
+        cs.HUB_MODELS = hub
+        try:
+            # transient exhaustion -> offline guidance SystemExit (rc 1)
+            calls = []
+
+            def fail_transient(url, token=None, as_bytes=True):
+                calls.append(url)
+                raise urllib.error.URLError("dns fail")
+
+            cs.http_get = fail_transient
+            try:
+                cs.ensure_packs(fam, None, update=False)
+                raise AssertionError("expected SystemExit")
+            except SystemExit as e:
+                msg = str(e.code)
+            assert "ERROR downloading" in msg, msg
+            assert "network unreachable" in msg and "re-run" in msg, msg
+            assert len(calls) == cs.RETRY_ATTEMPTS, calls
+
+            # HTTP 503 exhaustion -> server-error guidance carrying the code
+            calls.clear()
+
+            def fail_503(url, token=None, as_bytes=True):
+                calls.append(url)
+                raise http_err(503)
+
+            cs.http_get = fail_503
+            try:
+                cs.ensure_packs(fam, None, update=False)
+                raise AssertionError("expected SystemExit")
+            except SystemExit as e:
+                msg = str(e.code)
+            assert "HTTP 503" in msg and "server error" in msg, msg
+
+            # 404: existing 'not found' message, single attempt (no retry)
+            calls.clear()
+
+            def fail_404(url, token=None, as_bytes=True):
+                calls.append(url)
+                raise http_err(404)
+
+            cs.http_get = fail_404
+            try:
+                cs.ensure_packs(fam, None, update=False)
+                raise AssertionError("expected SystemExit")
+            except SystemExit as e:
+                msg = str(e.code)
+            assert "not found in" in msg, msg
+            assert len(calls) == 1, calls
+
+            # success after a transient failure: the file is written
+            calls.clear()
+            pack_dir = hub / "ponzles" / fam["pack_subdir"]
+            state = {"n": 0}
+
+            def flaky_ok(url, token=None, as_bytes=True):
+                calls.append(url)
+                state["n"] += 1
+                if state["n"] == 1:
+                    raise urllib.error.URLError("transient")
+                return b"fake-pack-bytes"
+
+            cs.http_get = flaky_ok
+            cs.ensure_packs(fam, None, update=False)
+            assert (pack_dir / "model.yaml").read_bytes() == b"fake-pack-bytes"
+            # 1 transient failure + 4 pack files = 5 downloads
+            assert state["n"] == 5, state
+        finally:
+            cs.HUB_MODELS, cs.http_get, cs.time = real_hub, real_http, real_time
+
+    # --- JSON mode: guidance flows into the envelope, stdout stays pure JSON
+    real = (cs.LMS_DIR, cs.find_lms, cs.CAPLIFT_EXE, cs.ensure_caplift,
+            cs.caplift_json, cs.run_install)
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        fake_exe = root / "caplift.exe"
+        fake_exe.write_bytes(b"x")
+        try:
+            cs.LMS_DIR = root
+            cs.find_lms = lambda: "fake-lms"
+            cs.CAPLIFT_EXE = fake_exe
+            cs.ensure_caplift = lambda: str(fake_exe)
+            cs.caplift_json = lambda caplift, lms, *extra: {
+                "availableModels": [{"modelKey": "local/q4",
+                                     "architecture": "qwen4exp"}],
+                "wrappedModels": []}
+
+            def exit_guidance(**kw):
+                raise SystemExit("ERROR downloading model.yaml: network "
+                                 "unreachable - check your connectivity and "
+                                 "re-run; downloads resume from cache "
+                                 "(already-downloaded files are kept)")
+
+            cs.run_install = exit_guidance
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(err):
+                rc = cs.run_batch(model_keys=["local/q4"], family="2",
+                                  dry_run=True, json_mode=True)
+            doc = json.loads(out.getvalue())  # stdout is pure JSON
+            assert rc == 1 and doc["ok"] is False and doc["mode"] == "batch"
+            assert doc["error"] and "network unreachable" in \
+                doc["error"]["message"], doc["error"]
+        finally:
+            (cs.LMS_DIR, cs.find_lms, cs.CAPLIFT_EXE, cs.ensure_caplift,
+             cs.caplift_json, cs.run_install) = real
+    return ("retry policy: transient (connection/DNS/socket/timeout, HTTP "
+            "408/429/5xx) retried vs permanent (401/403/404, TLS trust) "
+            "never retried; bounded attempts with exponential backoff "
+            "(0.5s, 1s, capped 2s, +/-10% jitter) via injectable sleep; "
+            "success-after-retry; exhaustion -> clear offline/server "
+            "guidance SystemExit (rc 1, no traceback); 404/token messages "
+            "unchanged; guidance survives the --json envelope with pure "
+            "JSON stdout; hermetic (fake http_get, recorded sleep, sandbox "
+            "hub)")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -3484,6 +3745,7 @@ def main():
     check("install-progress", t_install_progress)
     check("clean-machine-install", t_clean_machine_install)
     check("json-mode", t_json_mode)
+    check("download-retry", t_download_retry)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
