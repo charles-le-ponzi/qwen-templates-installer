@@ -2,12 +2,14 @@
 
 ## STATUS
 
-- **Current score:** 100/100 (42/42 checks)
-- **Queue depth:** 1 (offline resilience 46 — scout; shares caplift_setup.py/evaluate.py hot files, serial)
-- **Last round:** 42 (KEEP, commit 6a9234d — --json output mode for verify/fix/check-updates/batch)
-- **Next job:** harden/install: offline resilience for pack downloads (queue top)
+- **Current score:** 100/100 (43/43 checks)
+- **Queue depth:** 4 (scout wave 2026-12-22: self-update check 54, SHA256 pack verify 46, CI workflow 41, --dry-run 39)
+- **Last round:** 43 (KEEP, commit 1069bdcd — offline resilience: retry w/ backoff on transient network errors + clear offline guidance in pack downloads)
+- **Next job:** feature/install: installer self-update check (queue top; hot-file lane caplift_setup.py/evaluate.py, serial; CI item is a disjoint lane)
 
 ## RECENT ACTIVITY
+
+- **2026-12-22 02:00 EST:** Fire. Health check: server up (port 2345, PID 39552, /health and /v1/models HTTP 200). Tick: NEXT-JOB (offline resilience, scout score 46). Fire brief's "97/100, one check fails" was STALE — evaluator already 100/100 (42/42) at fire start. Round 43 begun, queue popped, wave guard launched (sentinel 34200, guard 14340), 1 worker dispatched (hot-file lane, serial). Prior-art search grounded the retry policy: retry only transient failures (connection/timeout/socket, 408/429/5xx), never 401/403/404 or TLS-trust errors; bounded attempts w/ exponential backoff + jitter; injectable sleep for hermetic tests. Worker delivered http_get_with_retry + _is_transient/_retry_delay/_download_guidance in caplift_setup.py (ensure_packs wired; offline vs server-error guidance messages; SystemExit rc semantics preserved, JSON mode unaffected) + evaluator check 43 (download-retry, fully hermetic). Guard stopped at gate (exact pids, sentinels file removed). Eval 100 (43/43) → verdict KEEP (commit 1069bdcd, pushed; mutation check budget-skipped per policy — 56 mutants need 3360s > 900s budget, no report, verdict unchanged). Chained. Queue depth 1, loop will not idle.
 
 - **2026-12-21 05:15 EST:** Fire. Health check: server up (port 2345, PID 41216, HTTP 200). Tick: NEXT-JOB (--json mode, owner score 100). Fire brief's "97/100, one check fails" was STALE — evaluator was already 100/100 (42/42) at fire start; the real open problem was stale round 41 with its --json work product uncommitted in the tree. Dead wave-guard state files cleaned (pids 39364/41248 confirmed dead, no orphans); reclaim: nothing to reclaim. Resumed round 42 with same intent/scope, popped the --json queue item, dispatched 1 worker (offline-resilience item shares hot files — serial). Worker audited the uncommitted implementation against CLI JSON-output prior art, found and fixed a real gap (SystemExit escaped run_verify/run_batch in JSON mode → empty stdout, no envelope; now caught, JSON-only, text mode byte-identical), added tests/test_json_mode.py (29 hermetic tests). Driver re-verified: pytest 47 passed + 1 xfailed, eval 100 (42/42), only lane files touched. Eval 100 → verdict KEEP (commit 6a9234d, pushed). Outcome recorded. Chain skipped (queue depth 1, loop will not idle).
 
