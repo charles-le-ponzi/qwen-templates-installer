@@ -39,6 +39,17 @@ CFG_ROOT = LMS_DIR / ".internal" / "user-concrete-model-default-config"
 RELEASE_API = "https://api.github.com/repos/SegaraRai/lmstudio-caplift/releases/latest"
 PACK_FILES = ["model.yaml", "manifest.json", "README.md", "thumbnail.png"]
 
+# --- installer self-update check (round 44) --------------------------------
+# Local version of this installer script. Bump it whenever caplift_setup.py
+# ships a change worth telling users about; --check-updates compares it
+# against the latest GitHub release tag of THIS repository (the /latest
+# endpoint already excludes drafts and pre-releases). Tag format is
+# semver-ish: an optional leading 'v', dot-separated numbers, and any
+# suffix is tolerated (see compare_installer_versions).
+INSTALLER_VERSION = "1.0.0"
+SELF_UPDATE_API = ("https://api.github.com/repos/"
+                   "charles-le-ponzi/qwen-templates-installer/releases/latest")
+
 FAMILIES = {
     "1": {
         "label": "Qwen 3.5 / 3.8 family",
@@ -322,6 +333,89 @@ def compare_pack_versions(local, upstream):
     return "unknown", "no usable revision or content hashes to compare"
 
 
+def _parse_semverish(tag):
+    """Parse a semver-ish version string into a tuple of ints, or None.
+
+    Pure. Tolerates: surrounding whitespace, a leading 'v'/'V', any number
+    of dot-separated numeric components (shorter ones are padded with
+    zeros by the caller), and any trailing suffix ('-rc1', '+build.2',
+    '-win', ...). Returns None when there is no leading numeric core, so
+    the caller can degrade to an 'unknown' verdict instead of guessing.
+    """
+    if not isinstance(tag, str):
+        return None
+    core = tag.strip().lstrip("vV")
+    m = re.match(r"^(\d+(?:\.\d+)*)", core)
+    if not m:
+        return None
+    return tuple(int(p) for p in m.group(1).split("."))
+
+
+def compare_installer_versions(local, upstream_tag):
+    """Pure installer self-update check. No network, no disk, no prompts.
+
+    `local` is the installer's own version string (INSTALLER_VERSION);
+    `upstream_tag` is the latest GitHub release tag_name (the /latest
+    endpoint already excludes drafts and pre-releases). Both are parsed
+    semver-ish (optional leading 'v', dot-separated numbers, trailing
+    suffix tolerated; see _parse_semverish).
+
+    Returns (verdict, detail). The verdict is one of:
+        "up-to-date"       - same version, or the local build is newer
+        "update-available" - the upstream tag is strictly newer
+        "unknown"          - either side has no parseable numeric core
+
+    A newer local version is NOT an update (same rule as
+    compare_pack_versions); an unparseable tag degrades to "unknown"
+    and never raises.
+    """
+    lv = _parse_semverish(local)
+    uv = _parse_semverish(upstream_tag)
+    if lv is None:
+        return "unknown", f"local version {local!r} is not parseable"
+    if uv is None:
+        return "unknown", f"upstream tag {upstream_tag!r} is not parseable"
+    n = max(len(lv), len(uv))
+    lp = lv + (0,) * (n - len(lv))
+    up = uv + (0,) * (n - len(uv))
+    if up > lp:
+        return "update-available", f"version {local} -> {upstream_tag}"
+    if up == lp:
+        return "up-to-date", f"version {local}"
+    return "up-to-date", f"local version {local} is newer than upstream {upstream_tag}"
+
+
+def _fetch_installer_release():
+    """Fetch the latest release tag for the installer's own repo. Read-only.
+
+    No token is sent: the GitHub release feed is public and the HF token
+    belongs on huggingface.co, never on a third-party host.
+
+    Returns (tag, err): the release's tag_name string, or None plus an
+    error string explaining why. Never raises: offline, a bad upstream
+    response, or HTTP 404 (no releases published yet) all degrade to an
+    error string, mirroring _fetch_upstream_manifest() so the self-update
+    check cannot crash the run.
+    """
+    try:
+        raw = http_get(SELF_UPDATE_API, as_bytes=False)
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            return None, "installer release info is not a JSON object"
+        tag = data.get("tag_name")
+        if not isinstance(tag, str) or not tag.strip():
+            return None, "installer release has no usable tag_name"
+        return tag.strip(), None
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            # No releases (and no tags) published for this repo yet: this
+            # is the normal state before the first release, not a failure.
+            return None, "no releases published yet"
+        return None, f"installer release fetch failed: HTTP {e.code}"
+    except Exception as e:  # noqa: BLE001 - self-update check degrades, never crashes
+        return None, f"installer release fetch failed ({e})"
+
+
 def _sha256_file(path):
     """sha256 hex of a file's bytes; None when the file is missing/unreadable."""
     try:
@@ -386,8 +480,21 @@ def run_check_updates(env_file=None, json_mode=False):
     update path. Nothing is ever written; a network failure prints a clear
     message and the run continues with the other families.
 
-    Returns 0 when every installed pack is up-to-date, 1 when an update is
-    available or the check could not complete.
+    The installer itself is checked too (round 44): INSTALLER_VERSION is
+    compared against the latest GitHub release tag of this repository
+    (compare_installer_versions; the /latest endpoint already skips
+    pre-releases). The installer verdict is advisory for the exit code:
+    only a definitive "update-available" flips rc to 1. Fetch failures
+    (offline, HTTP 404 = no releases published yet, unparseable tag)
+    print a WARNING-style line and do NOT flip rc on their own, because
+    the repo legitimately has no releases before its first one and the
+    pack-check rc contract is pinned by the existing test suite. This is
+    the deliberate reading of "a check could not complete" for the
+    self-update part: it degrades to informational, never fatal.
+
+    Returns 0 when every installed pack is up-to-date (and no installer
+    update is available), 1 when an update is available or a pack check
+    could not complete.
 
     json_mode=True prints exactly one JSON document on stdout (every other
     line goes to stderr) and keeps the same return code. The envelope
@@ -402,7 +509,7 @@ def run_check_updates(env_file=None, json_mode=False):
     real_stdout = sys.stdout
     if json_mode:
         sys.stdout = sys.stderr  # JSON mode: every prose line goes to stderr
-    payload = {"families": [], "counts": None, "error": None}
+    payload = {"families": [], "counts": None, "error": None, "installer": None}
     try:
         rc = _check_updates_pass(env_file, payload)
     except SystemExit as e:  # only reachable in JSON mode (env-file errors)
@@ -416,6 +523,7 @@ def run_check_updates(env_file=None, json_mode=False):
     if json_mode:
         data = dict(payload["counts"] or {})
         data["families"] = payload["families"]
+        data["installer"] = payload["installer"]
         json_emit("check-updates", rc == 0, data, payload["error"])
     return rc
 
@@ -424,9 +532,16 @@ def _check_updates_pass(env_file, payload):
     """The version-check pass itself. Returns the exit code (0 or 1).
 
     `payload` (a dict) collects the --json data: payload["families"] gets
-    one record per installed family, payload["counts"] the summary counts
-    and payload["error"] a message when the run cannot start. Text mode
-    never reads payload, so its output is unchanged.
+    one record per installed family, payload["installer"] the self-update
+    record, payload["counts"] the summary counts and payload["error"] a
+    message when the run cannot start. Text mode never reads payload, so
+    its output is unchanged.
+
+    Exit code: 1 when a pack update is available, a pack check could not
+    complete, or the installer itself has an update available. Installer
+    fetch failures (offline, HTTP 404 = no releases yet, unparseable tag)
+    are informational and do NOT flip rc on their own - see
+    run_check_updates() for the reasoning.
     """
     token = None
     if env_file or os.environ.get("HF_TOKEN"):
@@ -513,14 +628,51 @@ def _check_updates_pass(env_file, payload):
             print(f"[check] {label}: WARNING version unknown - {detail}")
             print("[check]        run the installer with --update-packs to "
                   "refresh the pack files")
+    # --- installer self-update check (round 44) --------------------------
+    # Compare INSTALLER_VERSION against the latest GitHub release tag of
+    # this repo. Fetch failures (offline, HTTP 404 = no releases yet,
+    # unparseable tag) degrade to an informational line and do NOT flip
+    # rc; only a definitive update-available does (see run_check_updates).
+    inst_tag, inst_err = _fetch_installer_release()
+    if inst_tag is not None:
+        inst_verdict, inst_detail = compare_installer_versions(
+            INSTALLER_VERSION, inst_tag)
+    else:
+        inst_verdict, inst_detail = "unknown", inst_err
+    n_inst_update = 1 if inst_verdict == "update-available" else 0
+    payload["installer"] = {"local_version": INSTALLER_VERSION,
+                            "upstream_tag": inst_tag,
+                            "verdict": inst_verdict,
+                            "detail": inst_detail}
+    if inst_verdict == "update-available":
+        print(f"[check] installer: UPDATE AVAILABLE - local {INSTALLER_VERSION},"
+              f" latest release {inst_tag}")
+        print("[check]        update path: download the latest caplift_setup.py"
+              " from https://github.com/charles-le-ponzi/"
+              "qwen-templates-installer/releases")
+    elif inst_verdict == "up-to-date":
+        print(f"[check] installer: up-to-date (version {INSTALLER_VERSION})")
+    elif inst_tag is not None:
+        # Fetched fine, but the tag has no parseable numeric core.
+        print(f"[check] installer: WARNING version unknown - {inst_detail}")
+    elif inst_err == "no releases published yet":
+        print("[check] installer: no releases published yet")
+    else:
+        print(f"[check] installer: WARNING check could not complete - {inst_err}")
+        print("[check]        offline or GitHub unreachable; nothing was changed")
+
     payload["counts"] = {"checked": n_checked,
                          "up_to_date": n_checked - n_update - n_fail,
-                         "update_available": n_update, "unknown": n_fail}
+                         "update_available": n_update, "unknown": n_fail,
+                         "installer_update_available": n_inst_update}
     print("\n" + "=" * 60)
     if n_checked == 0:
         print("[check] no family packs installed locally - nothing to check.")
         print("[check] run the installer first: python caplift_setup.py")
-        return 0
+        if n_inst_update:
+            print("[check] installer update available - see the update path "
+                  "above")
+        return 1 if n_inst_update else 0
     print(f"[check] {n_checked} pack(s) checked: {n_update} update(s) "
           f"available, {n_fail} check(s) failed")
     if n_update:
@@ -529,8 +681,11 @@ def _check_updates_pass(env_file, payload):
     if n_fail:
         print("[check] WARNING: some checks could not complete (offline?). "
               "Re-run when the network is back.")
+    if n_inst_update:
+        print("[check] installer update available - download the latest "
+              "caplift_setup.py (see the update path above)")
     print("=" * 60)
-    return 1 if (n_update or n_fail) else 0
+    return 1 if (n_update or n_fail or n_inst_update) else 0
 
 
 def caplift_json(caplift, lms, *extra):
@@ -1930,11 +2085,13 @@ def main():
                     help="read-only version check: compare every locally "
                          "installed pack against the upstream HuggingFace "
                          "pack (manifest.json revision, with a content-hash "
-                         "fallback) and print up-to-date or update-available "
-                         "with the update path. Installs and writes nothing. "
-                         "Exit 0 when all installed packs are up-to-date, "
-                         "1 when an update is available or the check could "
-                         "not complete (offline)")
+                         "fallback) and the installer itself against the "
+                         "latest GitHub release tag, then print up-to-date "
+                         "or update-available with the update path. Installs "
+                         "and writes nothing. Exit 0 when all installed "
+                         "packs are up-to-date and no installer update is "
+                         "available, 1 when an update is available or a pack "
+                         "check could not complete (offline)")
     ap.add_argument("--json", action="store_true",
                     help="machine-readable output for scripts: with --verify, "
                          "--fix, --check-updates, --batch or --all-families, "

@@ -3695,6 +3695,179 @@ def t_download_retry():
             "hub)")
 
 
+# 44. Feature: installer self-update check (round 44). --check-updates also
+#     compares the installer's own INSTALLER_VERSION against the latest
+#     GitHub release tag of this repository. compare_installer_versions()
+#     is pure (no network/disk/prompts); the /latest endpoint already
+#     excludes drafts and pre-releases. Failure modes (HTTP 404 = no
+#     releases published yet, offline, unparseable tag) are informational
+#     and never flip rc; only a definitive update-available does.
+#     Hermetic: fake http_get, sandboxed hub, no network, no writes.
+def t_installer_self_update():
+    import urllib.error
+    sys.path.insert(0, str(ROOT))
+    import caplift_setup as cs
+    for fn_name in ("compare_installer_versions", "_fetch_installer_release",
+                    "run_check_updates"):
+        if getattr(cs, fn_name, None) is None:
+            raise AssertionError(f"{fn_name}() not implemented")
+    if not getattr(cs, "INSTALLER_VERSION", None):
+        raise AssertionError("INSTALLER_VERSION not defined")
+
+    # --- pure comparison logic: equal / newer / older / unparseable
+    v, d = cs.compare_installer_versions("1.0.0", "1.0.0")
+    assert v == "up-to-date", (v, d)
+    v, d = cs.compare_installer_versions("1.0.0", "1.0.1")
+    assert v == "update-available" and "1.0.0" in d and "1.0.1" in d, (v, d)
+    # leading 'v' tolerated on both sides
+    v, _ = cs.compare_installer_versions("v1.0.0", "1.0.1")
+    assert v == "update-available", v
+    v, _ = cs.compare_installer_versions("1.0.0", "v2.0.0")
+    assert v == "update-available", v
+    # trailing suffixes tolerated (numeric core decides)
+    v, _ = cs.compare_installer_versions("1.0.0", "1.0.0-rc1")
+    assert v == "up-to-date", v
+    v, _ = cs.compare_installer_versions("1.0.0", "2.0.0-win")
+    assert v == "update-available", v
+    # shorter component lists are zero-padded
+    v, _ = cs.compare_installer_versions("1.0", "1.0.0")
+    assert v == "up-to-date", v
+    v, _ = cs.compare_installer_versions("1.0", "1.0.1")
+    assert v == "update-available", v
+    # a newer LOCAL version is not an update (same rule as packs)
+    v, _ = cs.compare_installer_versions("2.0.0", "1.9.9")
+    assert v == "up-to-date", v
+    # unparseable tags degrade to unknown, never raise
+    for bad in ("nightly", "", None, "v", "release-candidate"):
+        v, d = cs.compare_installer_versions("1.0.0", bad)
+        assert v == "unknown", (bad, v, d)
+    v, _ = cs.compare_installer_versions("abc", "1.0.0")
+    assert v == "unknown", v
+
+    # --- _fetch_installer_release never raises: 404 / offline / garbage
+    #     all degrade to (None, err-string); happy path returns the tag
+    real_http = cs.http_get
+    calls = []
+
+    def mk_fetch(mode):
+        def fake(url, token=None, as_bytes=True):
+            calls.append((url, token))
+            assert url == cs.SELF_UPDATE_API, f"wrong URL fetched: {url}"
+            if mode == "404":
+                raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+            if mode == "offline":
+                raise urllib.error.URLError("simulated offline")
+            if mode == "garbage":
+                return b"[1,2,3"          # not a JSON object
+            if mode == "notag":
+                return json.dumps({"name": "x"}).encode("utf-8")
+            body = json.dumps({"tag_name": " v3.1.0 "}).encode("utf-8")
+            return body if as_bytes else body.decode("utf-8")
+        return fake
+
+    try:
+        for mode in ("404", "offline", "garbage", "notag"):
+            cs.http_get = mk_fetch(mode)
+            tag, err = cs._fetch_installer_release()
+            assert tag is None and isinstance(err, str) and err, (mode, tag, err)
+        cs.http_get = mk_fetch("ok")
+        tag, err = cs._fetch_installer_release()
+        assert tag == "v3.1.0" and err is None, (tag, err)
+        assert all(tok is None for _, tok in calls), "no token may be sent"
+    finally:
+        cs.http_get = real_http
+
+    # --- hermetic end-to-end through run_check_updates: sandboxed (empty)
+    #     hub + fake http_get serving only the release API; text and JSON
+    #     modes; read-only (sandbox snapshot unchanged)
+    real_hub = cs.HUB_MODELS
+    saved_token = os.environ.pop("HF_TOKEN", None)
+
+    def e2e(mode, tag=None, json_mode=False):
+        def fake(url, token=None, as_bytes=True):
+            if url == cs.SELF_UPDATE_API:
+                if mode == "404":
+                    raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+                if mode == "offline":
+                    raise urllib.error.URLError("simulated offline")
+                body = json.dumps({"tag_name": tag}).encode("utf-8")
+                return body if as_bytes else body.decode("utf-8")
+            raise AssertionError("unexpected fetch: " + url)
+        cs.http_get = fake
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = cs.run_check_updates(json_mode=json_mode)
+        return rc, out.getvalue(), err.getvalue()
+
+    with tempfile.TemporaryDirectory() as td:
+        hub = Path(td) / "hub" / "models"
+        hub.mkdir(parents=True)
+
+        def snap():
+            return {str(p.relative_to(hub)): p.read_bytes()
+                    for p in sorted(hub.rglob("*")) if p.is_file()}
+
+        try:
+            cs.HUB_MODELS = hub
+            before = snap()
+            # update-available: rc 1, notice + update path in text mode
+            rc, out, _err = e2e("ok", tag="v9.9.9")
+            assert rc == 1, f"expected rc 1 (installer update), got {rc}\n{out}"
+            assert "installer: UPDATE AVAILABLE" in out, out
+            assert cs.INSTALLER_VERSION in out and "v9.9.9" in out, out
+            assert "update path" in out and "releases" in out, out
+            # up-to-date: rc 0 kept
+            rc, out, _err = e2e("ok", tag="v" + cs.INSTALLER_VERSION)
+            assert rc == 0, f"expected rc 0 (up-to-date), got {rc}\n{out}"
+            assert "installer: up-to-date" in out, out
+            assert "UPDATE AVAILABLE" not in out, out
+            # no releases yet (HTTP 404): informational, rc 0, no crash
+            rc, out, _err = e2e("404")
+            assert rc == 0, f"404 must stay informational, got {rc}\n{out}"
+            assert "no releases published yet" in out, out
+            # offline: graceful WARNING, rc 0, nothing written
+            rc, out, _err = e2e("offline")
+            assert rc == 0, f"offline must not flip rc, got {rc}\n{out}"
+            assert "WARNING" in out and "could not complete" in out, out
+            assert "nothing was changed" in out, out
+            # unparseable tag: unknown verdict, rc 0
+            rc, out, _err = e2e("ok", tag="nightly")
+            assert rc == 0, f"bad tag must not flip rc, got {rc}\n{out}"
+            assert "version unknown" in out, out
+            # --json envelope: installer record + count; stdout pure JSON
+            rc, out, err = e2e("ok", tag="v9.9.9", json_mode=True)
+            doc = json.loads(out)  # whole stdout is exactly one document
+            assert rc == 1 and doc["ok"] is False
+            assert doc["mode"] == "check-updates"
+            inst = doc["data"]["installer"]
+            assert inst["verdict"] == "update-available", inst
+            assert inst["local_version"] == cs.INSTALLER_VERSION, inst
+            assert inst["upstream_tag"] == "v9.9.9", inst
+            assert doc["data"]["installer_update_available"] == 1, doc["data"]
+            assert doc["data"]["families"] == [], doc["data"]
+            rc, out, _err = e2e("404", json_mode=True)
+            doc = json.loads(out)
+            assert rc == 0 and doc["ok"] is True, doc
+            assert doc["data"]["installer"]["verdict"] == "unknown", doc
+            assert "no releases" in doc["data"]["installer"]["detail"], doc
+            assert doc["data"]["installer_update_available"] == 0, doc
+            assert snap() == before, "check wrote files (must be read-only)"
+        finally:
+            cs.HUB_MODELS = real_hub
+            cs.http_get = real_http
+            if saved_token is not None:
+                os.environ["HF_TOKEN"] = saved_token
+    return ("compare_installer_versions pure logic: equal/v-prefix/suffix/"
+            "zero-padded comparisons, newer-local not an update, unparseable "
+            "(both sides) -> unknown; _fetch_installer_release never raises "
+            "(404/offline/garbage/no-tag degrade to err strings, no token "
+            "sent); hermetic run_check_updates: UPDATE AVAILABLE notice "
+            "(rc 1), up-to-date (rc 0), 404 'no releases published yet' "
+            "informational (rc 0), offline graceful WARNING (rc 0), bad tag "
+            "unknown (rc 0), installer record in the --json envelope with "
+            "pure JSON stdout, read-only (sandbox unchanged)")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -3746,6 +3919,7 @@ def main():
     check("clean-machine-install", t_clean_machine_install)
     check("json-mode", t_json_mode)
     check("download-retry", t_download_retry)
+    check("installer-self-update", t_installer_self_update)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
