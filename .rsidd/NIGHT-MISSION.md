@@ -2,12 +2,14 @@
 
 ## STATUS
 
-- **Current score:** 100/100 (43/43 checks)
-- **Queue depth:** 4 (scout wave 2026-12-22: self-update check 54, SHA256 pack verify 46, CI workflow 41, --dry-run 39)
-- **Last round:** 43 (KEEP, commit 1069bdcd — offline resilience: retry w/ backoff on transient network errors + clear offline guidance in pack downloads)
-- **Next job:** feature/install: installer self-update check (queue top; hot-file lane caplift_setup.py/evaluate.py, serial; CI item is a disjoint lane)
+- **Current score:** 100/100 (44/44 checks)
+- **Queue depth:** 3 (SHA256 pack verify 46, CI workflow 41, --dry-run 39)
+- **Last round:** 44 (KEEP, commit 6cb54ea — installer self-update check: INSTALLER_VERSION + pure version compare vs GitHub /releases/latest, --check-updates covers the installer in text+JSON, evaluator check 44)
+- **Next job:** harden/install: verify downloaded pack bytes against upstream SHA256 (queue top; hot-file lane caplift_setup.py/evaluate.py, serial; CI item is a disjoint lane)
 
 ## RECENT ACTIVITY
+
+- **2026-12-23 02:00 EST:** Fire. Health check: server up (port 2345, /v1/models HTTP 200). Tick: NEXT-JOB (installer self-update check, scout score 54). Fire brief's "97/100, one check fails" was STALE — evaluator already 100/100 (43/43) at fire start. Round 44 begun, queue popped (depth 3), wave guard launched (sentinel 23636, guard 31460), 1 worker dispatched (hot-file lane, serial). Prior-art search grounded the design: GET /repos/{owner}/{repo}/releases/latest returns the latest non-prerelease, non-draft release by created_at — the endpoint itself skips pre-releases. Repo verified to have no releases/tags yet (404) → worker built graceful degradation. Worker delivered INSTALLER_VERSION + _parse_semverish + compare_installer_versions (pure) + _fetch_installer_release (never-crash, no HF token to GitHub) + --check-updates installer section (text + JSON envelope + counts) + evaluator check 44 (installer-self-update, hermetic). Guard tree had already exited on its own budget during the ~5h worker run — verified dead, sentinels file removed, no orphans. Wave: eval 100 (44/44), suite green, mutation check budget-skipped per policy (98 mutants need 5880s > 900s budget, no report, verdict unchanged) → verdict KEEP (commit 6cb54ea). Wave push failed on refspec `dev` (this repo's branch is `main`; the dev/release model is the rsidd repo's) — pushed `origin main` manually (fd17802..6cb54ea). Outcome recorded. Chain skipped (queue depth 3, loop will not idle).
 
 - **2026-12-22 02:00 EST:** Fire. Health check: server up (port 2345, PID 39552, /health and /v1/models HTTP 200). Tick: NEXT-JOB (offline resilience, scout score 46). Fire brief's "97/100, one check fails" was STALE — evaluator already 100/100 (42/42) at fire start. Round 43 begun, queue popped, wave guard launched (sentinel 34200, guard 14340), 1 worker dispatched (hot-file lane, serial). Prior-art search grounded the retry policy: retry only transient failures (connection/timeout/socket, 408/429/5xx), never 401/403/404 or TLS-trust errors; bounded attempts w/ exponential backoff + jitter; injectable sleep for hermetic tests. Worker delivered http_get_with_retry + _is_transient/_retry_delay/_download_guidance in caplift_setup.py (ensure_packs wired; offline vs server-error guidance messages; SystemExit rc semantics preserved, JSON mode unaffected) + evaluator check 43 (download-retry, fully hermetic). Guard stopped at gate (exact pids, sentinels file removed). Eval 100 (43/43) → verdict KEEP (commit 1069bdcd, pushed; mutation check budget-skipped per policy — 56 mutants need 3360s > 900s budget, no report, verdict unchanged). Chained. Queue depth 1, loop will not idle.
 
