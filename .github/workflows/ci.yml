@@ -1,0 +1,49 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: pytest + rsidd evaluator
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest
+
+      - name: Run tests
+        run: python -m pytest tests -q
+
+      - name: Run .rsidd/evaluate.py (100/100 gate)
+        run: |
+          set -o pipefail
+          python .rsidd/evaluate.py | tee evaluation.log
+          # evaluate.py already exits non-zero unless every check passes;
+          # assert the SCORE line says 100 explicitly as well, so the gate
+          # cannot silently pass if that contract ever changes.
+          python - <<'PY'
+          import re, sys
+          text = open("evaluation.log", encoding="utf-8").read()
+          m = re.search(r"SCORE: (\d+) \((\d+)/(\d+) checks\)", text)
+          if not m:
+              sys.exit("gate failed: no SCORE line found in evaluator output")
+          score, passed, total = int(m[1]), int(m[2]), int(m[3])
+          if not (score == 100 and passed == total):
+              sys.exit(f"gate failed: SCORE {score} ({passed}/{total})")
+          print(f"gate ok: SCORE {score} ({passed}/{total})")
+          PY
