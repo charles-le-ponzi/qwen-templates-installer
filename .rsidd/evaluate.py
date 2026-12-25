@@ -3868,6 +3868,193 @@ def t_installer_self_update():
             "pure JSON stdout, read-only (sandbox unchanged)")
 
 
+# 45. Feature: upstream SHA256 verification of downloaded pack bytes
+#     (round 49). When a pack manifest.json publishes a checksum table,
+#     ensure_packs() verifies every other downloaded file against it BEFORE
+#     writing: a mismatch gets exactly one fresh re-download and then fails
+#     loudly (SystemExit naming both full 64-char digests); missing or
+#     malformed entries fail closed; a manifest with no checksums at all
+#     keeps the legacy unverified path (the compare_pack_versions content-
+#     hash fallback stays the only integrity signal). Tampered bytes never
+#     touch the disk. Hermetic: http_get faked from a canned table, hub
+#     sandboxed in a temp dir, no network, no writes outside it.
+def t_pack_sha256_verify():
+    import hashlib
+    sys.path.insert(0, str(ROOT))
+    import caplift_setup as cs
+    for fn_name in ("_harvest_checksums", "_coerce_digest",
+                    "_verify_pack_bytes", "ensure_packs"):
+        if getattr(cs, fn_name, None) is None:
+            raise AssertionError(f"{fn_name} not implemented")
+
+    fam = cs.FAMILIES["2"]
+    base = ("https://huggingface.co/%s/resolve/main/lm-studio/%s/"
+            % (fam["hf_repo"], fam["pack_subdir"]))
+    pack = {"model.yaml": b"# fake pack model.yaml\n",
+            "README.md": b"# fake pack readme\n",
+            "thumbnail.png": b"\x89PNG\r\n\x1a\n" + b"\x00" * 8}
+    sums = {n: hashlib.sha256(d).hexdigest() for n, d in pack.items()}
+    bad = b"TAMPERED-BYTES"
+    bad_sha = hashlib.sha256(bad).hexdigest()
+
+    # --- pure logic: digest coercion and name normalization
+    assert cs._coerce_digest(sums["model.yaml"]) == sums["model.yaml"]
+    assert cs._coerce_digest(sums["model.yaml"].upper()) == sums["model.yaml"]
+    for junk in ("zz", "", None, 123, "g" * 64, sums["model.yaml"][:-1],
+                 sums["model.yaml"] + "0"):
+        assert cs._coerce_digest(junk) is None, junk
+    assert cs._checksum_name("lm-studio/qwen4-35b-a3b/model.yaml") == "model.yaml"
+    assert cs._checksum_name("./model.yaml") == "model.yaml"
+    assert cs._checksum_name(None) is None
+
+    # --- pure logic: harvest shapes
+    t, p = cs._harvest_checksums(json.dumps(
+        {"revision": 1, "checksums": sums}).encode("utf-8"))
+    assert p is True and t == sums, (t, p)
+    t, p = cs._harvest_checksums(json.dumps(
+        {"sha256": {"files": None}}).encode("utf-8"))  # malformed value -> None entry
+    assert p is True and t == {"files": None}
+    t, p = cs._harvest_checksums(json.dumps(
+        {"files": [{"name": "model.yaml", "sha256": sums["model.yaml"]},
+                   {"path": "README.md", "digest": sums["README.md"].upper()}]}
+    ).encode("utf-8"))
+    assert p is True and t == {"model.yaml": sums["model.yaml"],
+                               "README.md": sums["README.md"]}, t
+    t, p = cs._harvest_checksums(json.dumps({"revision": 2}).encode("utf-8"))
+    assert (t, p) == ({}, False), (t, p)          # no checksums: legacy path
+    t, p = cs._harvest_checksums(json.dumps({"checksums": {}}).encode("utf-8"))
+    assert (t, p) == ({}, False), (t, p)          # empty table: legacy path
+    t, p = cs._harvest_checksums(b"not json at all")
+    assert (t, p) == ({}, False), (t, p)          # unparseable: legacy path
+    try:
+        cs._harvest_checksums(json.dumps({"checksums": "nope"}).encode("utf-8"))
+        raise AssertionError("wrong-typed checksums section must fail closed")
+    except SystemExit as e:
+        assert "malformed checksum section" in str(e), e
+    try:
+        cs._harvest_checksums(json.dumps({"sha256": [1, 2]}).encode("utf-8"))
+        raise AssertionError("wrong-typed sha256 section must fail closed")
+    except SystemExit:
+        pass
+
+    # --- hermetic ensure_packs integration -------------------------------
+    real_http, real_hub = cs.http_get, cs.HUB_MODELS
+    try:
+        def run(files, override=None):
+            """Run ensure_packs in a fresh temp hub; return (written, calls, err).
+
+            `files` is the canned download table; `override(url, nth_fetch)`
+            may serve different bytes per fetch (None falls through to the
+            table). Written maps each file that exists on disk to its bytes.
+            """
+            with tempfile.TemporaryDirectory() as td:
+                cs.HUB_MODELS = Path(td)
+                calls = []
+
+                def fake(url, token=None, as_bytes=True):
+                    calls.append(url)
+                    if override is not None:
+                        r = override(url, sum(1 for c in calls if c == url))
+                        if r is not None:
+                            return r
+                    if url not in files:
+                        raise AssertionError("unexpected download: " + url)
+                    data = files[url]
+                    return data if as_bytes else data.decode("utf-8")
+
+                cs.http_get = fake
+                try:
+                    dst = cs.ensure_packs(fam, None, True)
+                    written = {n: (dst / n).read_bytes()
+                               for n in list(pack) + ["manifest.json"]
+                               if (dst / n).exists()}
+                    return written, calls, None
+                except SystemExit as e:
+                    return None, calls, str(e)
+                finally:
+                    cs.http_get = real_http
+
+        def table(manifest_extra):
+            doc = {"revision": 1}
+            doc.update(manifest_extra or {})
+            f = {base + "manifest.json": json.dumps(doc).encode("utf-8")}
+            for n, d in pack.items():
+                f[base + n] = d
+            return f
+
+        # (1) manifest WITH checksums, bytes match: everything verified+written.
+        written, calls, err = run(table({"checksums": sums}))
+        assert err is None, err
+        assert written["model.yaml"] == pack["model.yaml"], written
+        assert written["README.md"] == pack["README.md"], written
+        assert written["thumbnail.png"] == pack["thumbnail.png"], written
+        assert "manifest.json" in written, written
+        assert len(calls) == 4, calls  # no extra re-downloads on the happy path
+
+        # (2) tampered bytes, always bad: loud fail with BOTH full 64-char
+        #     digests, exactly one re-download, tampered bytes never written.
+        f2 = table({"checksums": sums})
+        f2[base + "model.yaml"] = bad
+        written, calls, err = run(f2)
+        assert err is not None, "mismatch must fail loudly, not fall back"
+        assert "SHA256" in err and sums["model.yaml"] in err and bad_sha in err, err
+        assert sum(1 for u in calls if u.endswith("model.yaml")) == 2, calls
+        assert written is None or "model.yaml" not in written, \
+            "tampered bytes must never be written to disk"
+
+        # (2b) mismatch once, good on the re-download: verified success.
+        def once_bad(url, n):
+            if url.endswith("model.yaml"):
+                return bad if n == 1 else pack["model.yaml"]
+            return None
+        f2b = table({"checksums": sums})
+        f2b[base + "model.yaml"] = bad
+        written, calls, err = run(f2b, override=once_bad)
+        assert err is None, err
+        assert written["model.yaml"] == pack["model.yaml"], written
+
+        # (3) manifest WITHOUT checksums: legacy path preserved (all files
+        #     written, no verification, exactly one fetch per file).
+        written, calls, err = run(table(None))
+        assert err is None, err
+        assert len(written) == 4 and len(calls) == 4, (written, calls)
+        written, calls, err = run(table({"revision": 3, "pack": "fake"}))
+        assert err is None and len(calls) == 4, (err, calls)
+
+        # (4) published checksums but a missing entry: fail closed, and the
+        #     unverified file is not downloaded/written after the manifest.
+        s4 = {n: h for n, h in sums.items() if n != "thumbnail.png"}
+        written, calls, err = run(table({"checksums": s4}))
+        assert err is not None and "fail closed" in err, err
+        assert "thumbnail.png" in err, err
+        assert written is None or "thumbnail.png" not in written, written
+
+        # (5) malformed digest entry (not 64-hex): fail closed.
+        s5 = dict(sums)
+        s5["README.md"] = "not-a-digest"
+        written, calls, err = run(table({"checksums": s5}))
+        assert err is not None and "fail closed" in err and "README.md" in err, err
+
+        # (6) wrong-typed checksum section in a DOWNLOADED manifest: fail
+        #     closed before any other pack file is written.
+        written, calls, err = run(table({"checksums": "nope"}))
+        assert err is not None and "malformed checksum section" in err, err
+        assert written is None or "model.yaml" not in written, written
+    finally:
+        cs.http_get = real_http
+        cs.HUB_MODELS = real_hub
+    return ("ensure_packs verifies pack bytes against the manifest's published "
+            "SHA256 table (checksums/sha256/files dict+list shapes, basename "
+            "normalization, case-insensitive 64-hex digests): match -> verified "
+            "write, no extra fetches; tampered bytes -> one fresh re-download "
+            "then SystemExit naming both full digests, tampered bytes never "
+            "written; re-download fixes a one-off corruption; missing/malformed "
+            "entries and wrong-typed checksum sections fail closed; manifests "
+            "without checksums keep the legacy unverified path (content-hash "
+            "fallback intact); hermetic (fake http_get, temp-dir hub, no "
+            "network, all seams restored)")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -3920,6 +4107,7 @@ def main():
     check("json-mode", t_json_mode)
     check("download-retry", t_download_retry)
     check("installer-self-update", t_installer_self_update)
+    check("pack-sha256-verify", t_pack_sha256_verify)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

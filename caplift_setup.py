@@ -257,17 +257,188 @@ def ensure_caplift():
     return str(CAPLIFT_EXE)
 
 
+# --- upstream SHA256 verification of downloaded pack bytes (round 49) -----
+# When a pack's manifest.json publishes a checksum table, every OTHER pack
+# file downloaded in the same run is verified against it BEFORE its bytes
+# touch the disk. The rules, in order of strictness:
+#   - A mismatch gets exactly one fresh re-download (never a retry from any
+#     cached bytes); if it mismatches again, the installer fails loudly with
+#     both full 64-char digests. Nothing is written on failure.
+#   - A file the manifest publishes checksums for but whose entry is missing
+#     or malformed (not a 64-hex string) fails closed: no install, no
+#     silent downgrade to the unverified path.
+#   - A checksum section of the wrong type under "checksums"/"sha256" is a
+#     malformed manifest: fail closed. "files" is a generic key, so a wrong
+#     type there is skipped rather than fatal.
+#   - Manifests that publish NO checksums at all keep the legacy behavior:
+#     files are written unverified and the content-hash fallback in
+#     compare_pack_versions() stays the only integrity signal.
+# manifest.json itself is the carrier of the table and is never required to
+# carry an entry for its own bytes.
+CHECKSUM_KEYS = ("checksums", "sha256")
+CHECKSUM_FILE_KEY = "files"
+
+
+def _coerce_digest(value):
+    """Normalize a published digest: 64 hex chars -> lowercase str, else None."""
+    if isinstance(value, str):
+        v = value.strip().lower()
+        if len(v) == 64 and all(c in "0123456789abcdef" for c in v):
+            return v
+    return None
+
+
+def _checksum_name(raw_name):
+    """Normalize a published filename to a bare basename ('./x/y' -> 'y')."""
+    if not isinstance(raw_name, str):
+        return None
+    name = raw_name.strip().replace("\\", "/").rstrip("/")
+    if not name:
+        return None
+    return name.rsplit("/", 1)[-1]
+
+
+def _harvest_checksums(raw):
+    """Parse manifest.json bytes into (table, publishes).
+
+    `table` maps a bare filename to its sha256 hex (lowercase), or to None
+    when the manifest published a checksum section but this file's entry is
+    missing a usable digest (fail-closed at verification time). `publishes`
+    is True only when the manifest publishes at least one checksum entry;
+    otherwise the caller keeps the legacy unverified path.
+
+    Accepted shapes (merged; first key wins per filename):
+      "checksums" / "sha256": {filename: "<64-hex>"}
+      "files": {filename: "<64-hex>"}  or  [{"name"|"path"|"file"|"filename": ...,
+                                            "sha256"|"checksum"|"digest": ...}, ...]
+    A list entry that names a file and carries a digest-like field with a
+    malformed value yields a None digest (fail closed); an entry with no
+    digest-like field at all is not a checksum entry and is skipped.
+    Raises SystemExit when "checksums"/"sha256" holds a wrong-typed value:
+    a manifest that tries to publish checksums but is malformed must not
+    silently downgrade to the unverified path.
+    """
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError, AttributeError):
+        return {}, False
+    if not isinstance(data, dict):
+        return {}, False
+    table = {}
+    for key in CHECKSUM_KEYS:
+        if key not in data:
+            continue
+        section = data[key]
+        if not isinstance(section, dict):
+            raise SystemExit(
+                f"ERROR: manifest.json publishes a malformed checksum section "
+                f"(\"{key}\" is {type(section).__name__}, expected an object "
+                "mapping filename -> sha256); refusing to install "
+                "unverified pack bytes (fail closed)")
+        for name, value in section.items():
+            bare = _checksum_name(name)
+            if bare is not None:
+                table.setdefault(bare, _coerce_digest(value))
+    if CHECKSUM_FILE_KEY in data:
+        section = data[CHECKSUM_FILE_KEY]
+        entries = []
+        if isinstance(section, dict):
+            entries = [(name, value) for name, value in section.items()]
+        elif isinstance(section, list):
+            for entry in section:
+                if not isinstance(entry, dict):
+                    continue
+                name = None
+                for nk in ("name", "path", "file", "filename"):
+                    if isinstance(entry.get(nk), str):
+                        name = entry[nk]
+                        break
+                if name is None:
+                    continue
+                digest = None
+                for dk in ("sha256", "checksum", "digest"):
+                    if dk in entry:
+                        digest = _coerce_digest(entry[dk])
+                        break
+                entries.append((name, digest))
+        # A wrong-typed "files" value is skipped, not fatal: the key is too
+        # generic to treat as a checksum declaration on its own.
+        for name, digest in entries:
+            bare = _checksum_name(name)
+            if bare is not None:
+                table.setdefault(bare, digest)
+    return table, bool(table)
+
+
+def _verify_pack_bytes(fname, data, url, token, expected):
+    """Verify downloaded bytes against the published sha256; re-download once.
+
+    Returns verified bytes. On the first mismatch the file is fetched once
+    more from upstream (the bad bytes are never written anywhere); a second
+    mismatch raises SystemExit naming both full 64-char digests. A
+    transient network error on the re-download propagates to the caller's
+    existing download-failure guidance.
+    """
+    actual = hashlib.sha256(data).hexdigest()
+    if actual == expected:
+        return data
+    print(f"[pack] {fname}: sha256 mismatch (expected {expected}, got "
+          f"{actual}) - re-downloading once from upstream")
+    data2 = http_get_with_retry(url, token=token)
+    actual2 = hashlib.sha256(data2).hexdigest()
+    if actual2 == expected:
+        print(f"[pack] {fname}: re-download verified OK")
+        return data2
+    raise SystemExit(
+        f"ERROR: {fname} failed SHA256 verification against the upstream "
+        f"manifest (expected {expected}, got {actual2}) - the download is "
+        "corrupt or tampered with; refusing to write unverified bytes "
+        "(fail closed, re-run after checking upstream)")
+
+
 def ensure_packs(fam, token, update):
-    """Download pack files into the hub dir. Existing files are KEPT unless update."""
+    """Download pack files into the hub dir. Existing files are KEPT unless update.
+
+    manifest.json is fetched first so its published checksum table (round
+    49, see the verification block above) is known before any other pack
+    file is written. When the manifest publishes no checksums at all, the
+    download behavior is exactly the legacy one.
+    """
     dst = HUB_MODELS / "ponzles" / fam["pack_subdir"]
-    for f in PACK_FILES:
+    ordered = (["manifest.json"]
+               + [f for f in PACK_FILES if f != "manifest.json"])
+    table, publishes = {}, False
+    for f in ordered:
         target = dst / f
         if target.exists() and not update:
             print(f"[pack] {f}: already present, keeping (use --update-packs to replace)")
+            if f == "manifest.json":
+                # Other files may still be downloading: harvest the checksum
+                # table from the kept local copy. A kept manifest that is
+                # unreadable or malformed degrades to the legacy path with a
+                # loud WARNING (it is not a fresh download to fail closed on).
+                try:
+                    table, publishes = _harvest_checksums(target.read_bytes())
+                except SystemExit as e:
+                    print(f"[pack] WARNING: local manifest.json is malformed "
+                          f"({e}); pack files download unverified")
+                    table, publishes = {}, False
+                except OSError:
+                    table, publishes = {}, False
             continue
         url = f"https://huggingface.co/{fam['hf_repo']}/resolve/main/lm-studio/{fam['pack_subdir']}/{f}"
         try:
             data = http_get_with_retry(url, token=token)
+            if f == "manifest.json":
+                table, publishes = _harvest_checksums(data)
+            elif publishes:
+                expected = table.get(f)
+                if expected is None:
+                    raise SystemExit(
+                        f"ERROR: upstream manifest publishes pack checksums "
+                        f"but has no valid SHA256 entry for {f}; refusing to "
+                        "install unverified bytes (fail closed)")
+                data = _verify_pack_bytes(f, data, url, token, expected)
             dst.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
             print(f"[pack] {f} -> {dst}")
