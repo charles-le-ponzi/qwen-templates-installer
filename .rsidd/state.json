@@ -18,23 +18,11 @@
   "meta": {
     "last_selfcheck": null,
     "suite_pass": true,
-    "last_compact": "2026-12-25T12:16:19.706887+00:00",
+    "last_compact": "2026-12-25T13:04:13.185300+00:00",
     "compact_keep": 20
   },
   "problems": [],
   "queue": [
-    {
-      "job": "feature/doctor: add a --doctor health-check command that verifies install state (registry, hub cache, wrapper attaches, config validity, pack revisions, installer version) as a grouped pass/warn/fail checklist with exit codes and --json support, hermetic evaluator check",
-      "scope": [
-        "caplift_setup.py",
-        ".rsidd/evaluate.py"
-      ],
-      "source": "scout",
-      "score": 70.0,
-      "created": "2026-12-25T12:54:28.407498+00:00",
-      "win_size": "large",
-      "shipping_risk": "medium"
-    },
     {
       "job": "harden/install: atomic config writes with backup-then-restore for template attach - write to a temp file in the same directory, atomic rename, keep a .bak of the previous config, restore on failed attach, hermetic evaluator check",
       "scope": [
@@ -110,38 +98,6 @@
       "evals": null,
       "commit": null,
       "started_at": "2026-12-19T03:48:13.817018+00:00",
-      "verified": [],
-      "not_verified": []
-    },
-    {
-      "id": 32,
-      "kind": "build",
-      "job": "harden/install: add version checking for template packs - detect when new template versions are available and offer update (resume of stale round 31; work product already in tree, worker-verified this fire)",
-      "scope": [
-        "caplift_setup.py",
-        ".rsidd/evaluate.py"
-      ],
-      "status": "committed",
-      "verdict": "KEEP",
-      "score": 100.0,
-      "evals": {
-        "total": 100.0,
-        "target": 100.0,
-        "reached": true,
-        "timestamp": "2026-12-19T04:46:41+00:00",
-        "checks": [
-          {
-            "name": "theme_evaluator",
-            "weight": 100.0,
-            "passed": true,
-            "exit_code": 0,
-            "timed_out": false,
-            "output": "] pack-version-check: compare_pack_versions pure logic: identical revision up-to-date, newer upstream revision update-available, newer local not an update, hash fallback, unknown verdict; hermetic run_check_updates: update offer text, up-to-date, missing/corrupt local manifest graceful, simulated network failure graceful WARNING, nothing-installed rc 0, read-only (sandbox unchanged); --check-updates in --help\n============================================================\nSCORE: 100 (39/39 checks)\n"
-          }
-        ]
-      },
-      "commit": "34142155d6a83e5413a44b7b14d05ab91eb84c7a",
-      "started_at": "2026-12-19T04:46:33.005858+00:00",
       "verified": [],
       "not_verified": []
     },
@@ -798,14 +754,63 @@
       "reasons": [],
       "push": "failed: error: src refspec dev does not match any\nerror: failed to push some refs to 'https://github.com/charles-le-ponzi/qwen-templates-installer'",
       "mutation_evidence": "budget-skipped: 52 mutants need at least 3120s of wall clock and the budget is 900s, so the run was skipped and there is no mutation evidence."
+    },
+    {
+      "id": 53,
+      "kind": "build",
+      "job": "feature/doctor: add a --doctor health-check command that verifies install state (registry, hub cache, wrapper attaches, config validity, pack revisions, installer version) as a grouped pass/warn/fail checklist with exit codes and --json support, hermetic evaluator check",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py",
+        "tests/"
+      ],
+      "status": "committed",
+      "verdict": "KEEP",
+      "score": 100.0,
+      "evals": {
+        "total": 100.0,
+        "target": 100.0,
+        "reached": true,
+        "timestamp": "2026-12-25T14:12:53+00:00",
+        "config_hash": "0462da5c79e137a06f4855d7920ef63f4d719176b58b76317625faf1fec375d8",
+        "checks": [
+          {
+            "name": "theme_evaluator",
+            "weight": 100.0,
+            "passed": true,
+            "exit_code": 0,
+            "timed_out": false,
+            "output": "t 1); offline warn-only exit 0; update-available is a WARN (exit 0); missing registry/pack fail (exit 1); broken probes degrade to records; --json envelope {ok,mode,data,error} with counts matching the rendered summary; sandbox byte-identical after every run (read-only); --doctor in --help; conflicting modes exit 2 with empty stdout; hermetic (fake http_get, temp-dir hub, HF_TOKEN removed, all seams restored)\n============================================================\nSCORE: 100 (47/47 checks)\n"
+          }
+        ]
+      },
+      "commit": "d1a407db74c864bfce97ab052454fd49bead12bb",
+      "started_at": "2026-12-25T13:24:29.979688+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      },
+      "reasons": [],
+      "push": "failed: error: src refspec dev does not match any\nerror: failed to push some refs to 'https://github.com/charles-le-ponzi/qwen-templates-installer'",
+      "mutation_evidence": "budget-skipped: 120 mutants need at least 7200s of wall clock and the budget is 900s, so the run was skipped and there is no mutation evidence."
     }
   ],
   "runs": {
-    "24424": {
-      "pid": 24424,
-      "heartbeat": "2026-12-25T12:48:32.070403+00:00",
-      "task_id": "round-52",
-      "round": 52
+    "10172": {
+      "pid": 10172,
+      "heartbeat": "2026-12-25T14:10:01.728015+00:00",
+      "task_id": "round-53",
+      "round": 53
     }
   },
   "scout": {
@@ -960,6 +965,12 @@
         "verdict": "KEEP",
         "note": "",
         "at": "2026-12-25T12:55:34.128450+00:00"
+      },
+      {
+        "round": 53,
+        "verdict": "KEEP",
+        "note": "",
+        "at": "2026-12-25T14:14:00.459419+00:00"
       }
     ],
     "last_digest_warning": null
