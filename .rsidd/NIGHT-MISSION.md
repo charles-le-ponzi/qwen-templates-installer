@@ -2,12 +2,14 @@
 
 ## STATUS
 
-- **Current score:** 100/100 (44/44 checks)
-- **Queue depth:** 3 (SHA256 pack verify 46, CI workflow 41, --dry-run 39)
-- **Last round:** 44 (KEEP, commit 6cb54ea — installer self-update check: INSTALLER_VERSION + pure version compare vs GitHub /releases/latest, --check-updates covers the installer in text+JSON, evaluator check 44)
-- **Next job:** harden/install: verify downloaded pack bytes against upstream SHA256 (queue top; hot-file lane caplift_setup.py/evaluate.py, serial; CI item is a disjoint lane)
+- **Current score:** 100/100 (46/46 checks)
+- **Queue depth:** 4 (doctor 70, atomic-config-backup 61, --update mode 45, troubleshooting docs 39)
+- **Last round:** 52 (KEEP, commit 842f3a9 — --dry-run is now a true plan-resolution mode: shared pack-resolution helpers, _print_dry_run_plan prints the exact ordered plan (pack downloads w/ URLs, jinja write, wrap, attach w/ config path), zero writes/zero network; evaluator check 46 dry-run-plan hermetic)
+- **Next job:** feature/doctor: --doctor health-check command (queue top; hot-file lane caplift_setup.py/evaluate.py, serial)
 
 ## RECENT ACTIVITY
+
+- **2026-12-25 07:15 EST:** Fire. Health check: server up (port 2345, /v1/models HTTP 200). Tick: NEXT-JOB (--dry-run plan mode, scout score 39). Fire brief's "97/100, one check fails" was STALE — evaluator already 100/100 (45/45) at fire start. Round 51 begun but cold-review BLOCKED (driver passed scope space-separated instead of comma-separated → one nonexistent path); reclaim swept it and re-queued the job; round 52 begun with correct comma scope (cold review PASS), queue popped, wave guard launched (sentinel 24424, guard 7628), 1 worker dispatched (hot-file lane, serial). Prior-art search grounded the design: dry-run = build the plan through the SAME resolution path as execution and print it (no second code path that can drift); zero outbound side effects; clear [DRY-RUN] markers. Worker delivered _pack_order/_pack_dir/_pack_url/_missing_pack_files (ensure_packs refactored onto them), _print_dry_run_plan (numbered pack downloads w/ exact HF URLs + hub dirs, jinja write path, wrap step w/ skip reasons, attach step w/ registry-resolved wrapper + config path; skips for --no-wrap/--no-attach), batch pass-through + per-item plans, --json/TUI unchanged. Evaluator check 46 dry-run-plan (hermetic: fake caplift + fake http_get, 3 scenarios, sandbox byte-identical, zero http calls). Guard stopped at gate (exact pids, sentinels file removed). Eval 100 (46/46), suite 47 passed + 1 xfailed → verdict KEEP (commit 842f3a9). Wave push failed on refspec `dev` (repo branch is `main`) — pushed `origin main` manually (47db9e8..842f3a9). Plugin mirror check: current. Chain skipped; scout wave queued 4 items (doctor 70, atomic-config-backup 61, --update 45, troubleshooting docs 39; 0 dreams banked for this project). Queue depth 4, loop will not idle.
 
 - **2026-12-23 02:00 EST:** Fire. Health check: server up (port 2345, /v1/models HTTP 200). Tick: NEXT-JOB (installer self-update check, scout score 54). Fire brief's "97/100, one check fails" was STALE — evaluator already 100/100 (43/43) at fire start. Round 44 begun, queue popped (depth 3), wave guard launched (sentinel 23636, guard 31460), 1 worker dispatched (hot-file lane, serial). Prior-art search grounded the design: GET /repos/{owner}/{repo}/releases/latest returns the latest non-prerelease, non-draft release by created_at — the endpoint itself skips pre-releases. Repo verified to have no releases/tags yet (404) → worker built graceful degradation. Worker delivered INSTALLER_VERSION + _parse_semverish + compare_installer_versions (pure) + _fetch_installer_release (never-crash, no HF token to GitHub) + --check-updates installer section (text + JSON envelope + counts) + evaluator check 44 (installer-self-update, hermetic). Guard tree had already exited on its own budget during the ~5h worker run — verified dead, sentinels file removed, no orphans. Wave: eval 100 (44/44), suite green, mutation check budget-skipped per policy (98 mutants need 5880s > 900s budget, no report, verdict unchanged) → verdict KEEP (commit 6cb54ea). Wave push failed on refspec `dev` (this repo's branch is `main`; the dev/release model is the rsidd repo's) — pushed `origin main` manually (fd17802..6cb54ea). Outcome recorded. Chain skipped (queue depth 3, loop will not idle).
 
@@ -29,6 +31,7 @@
 
 ## NOTES
 
-- Evaluator scores 100/100 with 40 checks (all passing).
-- tests/ directory exists with smoke + install-progress tests (10/10 pass); pytest installed in the workdir venv.
-- All prior rounds' work is committed; working tree clean after round 34 ops commit.
+- Evaluator scores 100/100 with 46 checks (all passing).
+- tests/ directory exists with smoke + install-progress + json-mode + clean-machine tests (47 passed + 1 xfailed); pytest installed.
+- All prior rounds' work is committed; ops ledger committed by round close.
+- Repo branch is `main`; the rsidd dev/release branch model does not apply here (push refspec `dev` fails by design — push `origin main` manually).

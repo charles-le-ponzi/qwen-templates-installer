@@ -18,144 +18,61 @@
   "meta": {
     "last_selfcheck": null,
     "suite_pass": true,
-    "last_compact": "2026-12-22T17:47:28.590403+00:00",
+    "last_compact": "2026-12-25T12:16:19.706887+00:00",
     "compact_keep": 20
   },
   "problems": [],
   "queue": [
     {
-      "job": "harden/install: verify downloaded pack bytes against upstream SHA256 when the release manifest publishes checksums - fail loudly on mismatch, keep hash-fallback for manifests without checksums, hermetic evaluator check",
+      "job": "feature/doctor: add a --doctor health-check command that verifies install state (registry, hub cache, wrapper attaches, config validity, pack revisions, installer version) as a grouped pass/warn/fail checklist with exit codes and --json support, hermetic evaluator check",
       "scope": [
         "caplift_setup.py",
         ".rsidd/evaluate.py"
       ],
       "source": "scout",
-      "score": 46.0,
-      "created": "2026-12-22T18:22:46.745854+00:00",
-      "win_size": "medium",
+      "score": 70.0,
+      "created": "2026-12-25T12:54:28.407498+00:00",
+      "win_size": "large",
       "shipping_risk": "medium"
     },
     {
-      "job": "verify/ci: add a GitHub Actions workflow that runs pytest and .rsidd/evaluate.py on every push and PR so the 100/100 gate is enforced off-machine",
+      "job": "harden/install: atomic config writes with backup-then-restore for template attach - write to a temp file in the same directory, atomic rename, keep a .bak of the previous config, restore on failed attach, hermetic evaluator check",
       "scope": [
-        ".github/workflows/ci.yml"
+        "caplift_setup.py",
+        ".rsidd/evaluate.py"
       ],
       "source": "scout",
-      "score": 41.0,
-      "created": "2026-12-22T18:22:46.745857+00:00",
+      "score": 61.0,
+      "created": "2026-12-25T12:54:28.407503+00:00",
       "win_size": "medium",
       "shipping_risk": "high"
     },
     {
-      "job": "polish/install: --dry-run mode that resolves families, packs, and wrappers and prints the exact plan (downloads, writes, attaches) without touching disk or network writes, hermetic evaluator check",
+      "job": "feature/update: add an --update mode that applies the pack revision check-updates reports - re-download changed packs, re-wrap, re-attach, verify, with the dry-run plan available first, hermetic evaluator check",
       "scope": [
         "caplift_setup.py",
         ".rsidd/evaluate.py"
       ],
       "source": "scout",
+      "score": 45.0,
+      "created": "2026-12-25T12:54:28.407506+00:00",
+      "win_size": "medium",
+      "shipping_risk": "medium"
+    },
+    {
+      "job": "polish/docs: troubleshooting guide in README - common failures (offline install, corrupt config, missing caplift, tampered pack) each with the exact doctor/verify/fix command, hermetic evaluator check",
+      "scope": [
+        "README.md",
+        ".rsidd/evaluate.py"
+      ],
+      "source": "scout",
       "score": 39.0,
-      "created": "2026-12-22T18:22:46.745860+00:00",
+      "created": "2026-12-25T12:54:28.407508+00:00",
       "win_size": "small",
       "shipping_risk": "medium"
     }
   ],
   "rounds": [
-    {
-      "id": 24,
-      "job": "Verify repair mode: --verify --fix re-attaches the template (idempotent attach_template) to every wrapper that failed verification, then re-verifies; prints a fixed/still-broken summary - concept-check first (evidence: round-023 real run found 57/62 wrappers unattached or stale)",
-      "scope": [
-        "caplift_setup.py",
-        ".rsidd/evaluate.py",
-        "README.md"
-      ],
-      "intent": {
-        "planned_files": [
-          "caplift_setup.py",
-          ".rsidd/evaluate.py",
-          "README.md"
-        ]
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [
-        "python .rsidd/evaluate.py: 34/34 PASS score 100 (new check verify-fix: run_verify(fix) 2 fixed/0 still broken exit 0, all configs verify on disk, per-run download cache 1 dl/family, unrelated fields preserved, offline -> 0 fixed/1 still broken exit 1, --fix in --help and implies --verify); python -m rsidd.cli eval .: SCORE 100.0/100 (theme_evaluator exit 0); all 33 pre-existing checks still pass; real-env smoke: python caplift_setup.py --verify --fix on 62 real wrappers -> 57 broken, 57 fixed, 0 still broken, 62/62 verified after repair, exit 0"
-      ],
-      "not_verified": [
-        "no TUI entry point for --fix (CLI only this round); repair verified at write-time read-back only - LM Studio can still clobber configs later (inherent, re-run --verify --fix anytime); real LM Studio restart cycle not driven end-to-end (sandbox contract)"
-      ],
-      "commit": "0b12f93",
-      "started_at": "2026-12-17T15:26:12",
-      "evals": null,
-      "kind": "build",
-      "status": "committed",
-      "score": 100.0
-    },
-    {
-      "id": 25,
-      "job": "TUI entry point for verify/repair: expose --verify and --verify --fix from the TUI (menu action that runs the verify pass and, with repair, shows the fixed/still-broken summary in-frame); add an evaluator check - concept-check first",
-      "scope": [
-        "tui.py",
-        "caplift_setup.py",
-        ".rsidd/evaluate.py",
-        "README.md"
-      ],
-      "intent": {
-        "planned_files": []
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [
-        "evaluator 35/35 score 100 (new check tui-verify-entry: menu mapping both modes, stdout captured no leaks, fixed/still-broken summary in-frame, rc propagated, scroll+indicators, stable height)",
-        "visual: real TUI frames rendered to PNG and inspected - action menu (install/verify/repair) and in-frame verify+repair results panel both correct"
-      ],
-      "not_verified": [
-        "no live end-to-end run against the real caplift registry from inside the TUI (registry has real wrappers; a repair run would write real configs - evaluator sandbox + fake-run_verify covers the path instead)"
-      ],
-      "commit": "b072cce",
-      "started_at": "2026-12-17T16:22:44",
-      "evals": null,
-      "kind": "build",
-      "status": "committed",
-      "score": 100.0
-    },
-    {
-      "id": 26,
-      "job": "TUI action menu shows the tracked-wrapper count on the verify/repair entries (e.g. 'Verify wrappers (read-only) - 62 tracked'), read from the caplift registry at menu build; concept-check first",
-      "scope": [
-        "tui.py",
-        ".rsidd/evaluate.py",
-        "README.md"
-      ],
-      "intent": {
-        "planned_files": []
-      },
-      "snapshot": null,
-      "verdict": "KEEP",
-      "scores": {
-        "total": 100.0
-      },
-      "verified": [
-        "python .rsidd/evaluate.py: 36/36 PASS score 100 (new check tui-tracked-count: tracked_count 62/None/0/None for populated/missing/empty/corrupt registry; menu shows ' - 62 tracked' on verify+repair only, ' - no wrappers tracked' at zero, no suffix on missing/corrupt; install entry untouched; <=100 cols); negative probe proven: stashing the tui.py change makes the check FAIL (35/36, SCORE 97)",
-        "python -m rsidd.cli eval .: SCORE 100.0/100 exit 0; all 35 pre-existing checks still pass (no regressions); round_guard check vs rounds/030 snapshot: ratio 1.020 KEEP, test-cmd PASSED",
-        "visual QA: real action_menu frames rendered to PNG headlessly (evaluator harness style, truecolor tier) and inspected - 62-tracked shows ' - 62 tracked' on both verify/repair entries (install untouched), zero-tracked shows ' - no wrappers tracked', missing-registry shows no suffix; all frames 100x22 cells, no artifacts/tofu"
-      ],
-      "not_verified": [
-        "no live end-to-end run of the menu against the real LM Studio caplift registry from a real TTY (registry read verified against a temp sandbox file in the evaluator; the real registry was read read-only for the concept check: 62 wrappers)",
-        "interactive arrow-key rendering on a real terminal (headless fake-key harness only)"
-      ],
-      "commit": "3c5364e",
-      "started_at": "2026-12-17T18:06:52",
-      "evals": null,
-      "kind": "build",
-      "status": "committed",
-      "score": 100.0
-    },
     {
       "id": 27,
       "job": "install progress indicator in the TUI: run_install currently streams raw caplift output mid-frame; show step-by-step progress (pack download / wrap / attach / verify) in-frame instead, concept-check first",
@@ -178,104 +95,6 @@
       "kind": "build",
       "status": "stale",
       "score": 100.0
-    },
-    {
-      "id": 28,
-      "kind": "build",
-      "job": "feature/UX: complete install progress indicator - round 27 was stale, finish the in-frame progress display for pack download/wrap/attach/verify steps",
-      "scope": [
-        "tui.py",
-        ".rsidd/evaluate.py"
-      ],
-      "status": "rolled_back",
-      "verdict": "ROLLBACK",
-      "score": 100.0,
-      "evals": {
-        "total": 100.0,
-        "target": 100.0,
-        "reached": true,
-        "timestamp": "2026-12-19T01:21:44+00:00",
-        "checks": [
-          {
-            "name": "theme_evaluator",
-            "weight": 100.0,
-            "passed": true,
-            "exit_code": 0,
-            "timed_out": false,
-            "output": " tui-tracked-count: tracked_count: 62 entries->62, missing->None, empty->0, corrupt->None; menu: ' - 62 tracked' on verify+repair only (install untouched), ' - no wrappers tracked' at zero, no suffix on missing/corrupt; <=100 cols\n  [PASS] install-progress: install_with_progress: worker thread + stdout capture, Packs/Wrap/Verify/Attach checklist in-frame, no leaks, results viewer shows full output; <=100 cols\n============================================================\nSCORE: 100 (37/37 checks)\n"
-          }
-        ]
-      },
-      "commit": null,
-      "started_at": "2026-12-19T00:55:25.708277+00:00",
-      "verified": [],
-      "not_verified": []
-    },
-    {
-      "id": 29,
-      "kind": "build",
-      "job": "feature/install: add uninstall/rollback capability - remove installed templates and restore original LM Studio config",
-      "scope": [
-        "caplift_setup.py",
-        ".rsidd/evaluate.py",
-        "README.md"
-      ],
-      "status": "committed",
-      "verdict": "KEEP",
-      "score": 100.0,
-      "evals": {
-        "total": 100.0,
-        "target": 100.0,
-        "reached": true,
-        "timestamp": "2026-12-19T02:40:56+00:00",
-        "checks": [
-          {
-            "name": "theme_evaluator",
-            "weight": 100.0,
-            "passed": true,
-            "exit_code": 0,
-            "timed_out": false,
-            "output": " missing->None, empty->0, corrupt->None; menu: ' - 62 tracked' on verify+repair only (install untouched), ' - no wrappers tracked' at zero, no suffix on missing/corrupt; <=100 cols\n  [PASS] uninstall-rollback: detach/run_uninstall: field removed, unrelated fields kept, registry cleaned (other keys preserved), second uninstall no-op, corrupt/missing config + missing/corrupt registry safe; --uninstall in --help\n============================================================\nSCORE: 100 (37/37 checks)\n"
-          }
-        ]
-      },
-      "commit": "718a1d8f1b6d8d14343a3d5a42e984529f7a2bdd",
-      "started_at": "2026-12-19T01:58:41.264543+00:00",
-      "verified": [],
-      "not_verified": []
-    },
-    {
-      "id": 30,
-      "kind": "build",
-      "job": "feature/install: batch install mode - install multiple template packs in one run with progress tracking",
-      "scope": [
-        "caplift_setup.py",
-        "tui.py",
-        ".rsidd/evaluate.py"
-      ],
-      "status": "committed",
-      "verdict": "KEEP",
-      "score": 100.0,
-      "evals": {
-        "total": 100.0,
-        "target": 100.0,
-        "reached": true,
-        "timestamp": "2026-12-19T03:15:19+00:00",
-        "checks": [
-          {
-            "name": "theme_evaluator",
-            "weight": 100.0,
-            "passed": true,
-            "exit_code": 0,
-            "timed_out": false,
-            "output": " no-op, corrupt/missing config + missing/corrupt registry safe; --uninstall in --help\n  [PASS] batch-install: parse/family-resolve pure logic; hermetic run_batch: per-item [batch i/N] progress, ok/failed summary, failure isolation (rc 1, remaining items still run), --all-families expansion, family/key/empty-batch validation; run_install delegation + --model-key conflict guard; --batch/--all-families in --help\n============================================================\nSCORE: 100 (38/38 checks)\n"
-          }
-        ]
-      },
-      "commit": "eac2d63547ad83831ec70edecde8cc7a7662981c",
-      "started_at": "2026-12-19T03:02:24.369579+00:00",
-      "verified": [],
-      "not_verified": []
     },
     {
       "id": 31,
@@ -675,18 +494,322 @@
         "reason": "No core machinery files in scope."
       },
       "push": "failed: error: src refspec dev does not match any\nerror: failed to push some refs to 'https://github.com/charles-le-ponzi/qwen-templates-installer'"
+    },
+    {
+      "id": 45,
+      "kind": "build",
+      "job": "harden/install: verify downloaded pack bytes against upstream SHA256 when the release manifest publishes checksums - fail loudly on mismatch, keep hash-fallback for manifests without checksums, hermetic evaluator check",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py"
+      ],
+      "status": "stale",
+      "verdict": null,
+      "score": null,
+      "evals": null,
+      "commit": null,
+      "started_at": "2026-12-24T07:45:25.764363+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      }
+    },
+    {
+      "id": 46,
+      "kind": "build",
+      "job": "verify/ci: add a GitHub Actions workflow that runs pytest and .rsidd/evaluate.py on every push and PR so the 100/100 gate is enforced off-machine",
+      "scope": [
+        ".github/workflows/ci.yml"
+      ],
+      "status": "stale",
+      "verdict": null,
+      "score": null,
+      "evals": null,
+      "commit": null,
+      "started_at": "2026-12-24T07:50:45.858751+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "BLOCK",
+        "reasons": [
+          "The scope names a file that does not exist: .github/workflows/ci.yml"
+        ],
+        "findings": [
+          {
+            "kind": "breaks",
+            "text": "The scope names a file that does not exist: .github/workflows/ci.yml"
+          }
+        ],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      }
+    },
+    {
+      "id": 47,
+      "kind": "build",
+      "job": "harden/install: verify downloaded pack bytes against upstream SHA256 when the release manifest publishes checksums - fail loudly on mismatch, keep hash-fallback for manifests without checksums, hermetic evaluator check",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py"
+      ],
+      "status": "stale",
+      "verdict": null,
+      "score": null,
+      "evals": null,
+      "commit": null,
+      "started_at": "2026-12-24T11:38:20.590185+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      }
+    },
+    {
+      "id": 48,
+      "kind": "build",
+      "job": "verify/ci: add a GitHub Actions workflow that runs pytest and .rsidd/evaluate.py on every push and PR so the 100/100 gate is enforced off-machine",
+      "scope": [
+        ".github/workflows/ci.yml"
+      ],
+      "status": "stale",
+      "verdict": null,
+      "score": null,
+      "evals": null,
+      "commit": null,
+      "started_at": "2026-12-24T11:38:21.162808+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "BLOCK",
+        "reasons": [
+          "The scope names a file that does not exist: .github/workflows/ci.yml"
+        ],
+        "findings": [
+          {
+            "kind": "breaks",
+            "text": "The scope names a file that does not exist: .github/workflows/ci.yml"
+          }
+        ],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      }
+    },
+    {
+      "id": 49,
+      "kind": "build",
+      "job": "harden/install: verify downloaded pack bytes against upstream SHA256 when the release manifest publishes checksums - fail loudly on mismatch, keep hash-fallback for manifests without checksums, hermetic evaluator check",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py"
+      ],
+      "status": "committed",
+      "verdict": "KEEP",
+      "score": 100.0,
+      "evals": {
+        "total": 100.0,
+        "target": 100.0,
+        "reached": true,
+        "timestamp": "2026-12-25T11:43:39+00:00",
+        "config_hash": "0462da5c79e137a06f4855d7920ef63f4d719176b58b76317625faf1fec375d8",
+        "checks": [
+          {
+            "name": "theme_evaluator",
+            "weight": 100.0,
+            "passed": true,
+            "exit_code": 0,
+            "timed_out": false,
+            "output": "write, no extra fetches; tampered bytes -> one fresh re-download then SystemExit naming both full digests, tampered bytes never written; re-download fixes a one-off corruption; missing/malformed entries and wrong-typed checksum sections fail closed; manifests without checksums keep the legacy unverified path (content-hash fallback intact); hermetic (fake http_get, temp-dir hub, no network, all seams restored)\n============================================================\nSCORE: 100 (45/45 checks)\n"
+          }
+        ]
+      },
+      "commit": "9762ef10d891b64e2f6e8ec2c6cb37d311431630",
+      "started_at": "2026-12-25T08:53:54.432668+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      },
+      "reasons": [],
+      "push": "failed: error: src refspec dev does not match any\nerror: failed to push some refs to 'https://github.com/charles-le-ponzi/qwen-templates-installer'"
+    },
+    {
+      "id": 50,
+      "kind": "build",
+      "job": "verify/ci: add a GitHub Actions workflow that runs pytest and .rsidd/evaluate.py on every push and PR so the 100/100 gate is enforced off-machine",
+      "scope": [
+        ".github/workflows/ci.yml"
+      ],
+      "status": "committed",
+      "verdict": "KEEP",
+      "score": 100.0,
+      "evals": {
+        "total": 100.0,
+        "target": 100.0,
+        "reached": true,
+        "timestamp": "2026-12-25T11:43:39+00:00",
+        "config_hash": "0462da5c79e137a06f4855d7920ef63f4d719176b58b76317625faf1fec375d8",
+        "checks": [
+          {
+            "name": "theme_evaluator",
+            "weight": 100.0,
+            "passed": true,
+            "exit_code": 0,
+            "timed_out": false,
+            "output": "write, no extra fetches; tampered bytes -> one fresh re-download then SystemExit naming both full digests, tampered bytes never written; re-download fixes a one-off corruption; missing/malformed entries and wrong-typed checksum sections fail closed; manifests without checksums keep the legacy unverified path (content-hash fallback intact); hermetic (fake http_get, temp-dir hub, no network, all seams restored)\n============================================================\nSCORE: 100 (45/45 checks)\n"
+          }
+        ]
+      },
+      "commit": "47db9e84d1256ae3a28da83f00619a37c7067d74",
+      "started_at": "2026-12-25T08:53:54.697359+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      },
+      "reasons": [],
+      "push": "failed: error: src refspec dev does not match any\nerror: failed to push some refs to 'https://github.com/charles-le-ponzi/qwen-templates-installer'"
+    },
+    {
+      "id": 51,
+      "kind": "build",
+      "job": "polish/install: --dry-run mode that resolves families, packs, and wrappers and prints the exact plan (downloads, writes, attaches) without touching disk or network writes, hermetic evaluator check",
+      "scope": [
+        "caplift_setup.py .rsidd/evaluate.py"
+      ],
+      "status": "stale",
+      "verdict": null,
+      "score": null,
+      "evals": null,
+      "commit": null,
+      "started_at": "2026-12-25T12:19:12.648495+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "BLOCK",
+        "reasons": [
+          "The scope names a file that does not exist: caplift_setup.py .rsidd/evaluate.py"
+        ],
+        "findings": [
+          {
+            "kind": "breaks",
+            "text": "The scope names a file that does not exist: caplift_setup.py .rsidd/evaluate.py"
+          }
+        ],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      }
+    },
+    {
+      "id": 52,
+      "kind": "build",
+      "job": "polish/install: --dry-run mode that resolves families, packs, and wrappers and prints the exact plan (downloads, writes, attaches) without touching disk or network writes, hermetic evaluator check",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py"
+      ],
+      "status": "committed",
+      "verdict": "KEEP",
+      "score": 100.0,
+      "evals": {
+        "total": 100.0,
+        "target": 100.0,
+        "reached": true,
+        "timestamp": "2026-12-25T12:51:15+00:00",
+        "config_hash": "0462da5c79e137a06f4855d7920ef63f4d719176b58b76317625faf1fec375d8",
+        "checks": [
+          {
+            "name": "theme_evaluator",
+            "weight": 100.0,
+            "passed": true,
+            "exit_code": 0,
+            "timed_out": false,
+            "output": "p) and the attach target (registry-resolved wrapper key + exact config path, or 'resolved after wrap') are all named in order; --no-attach/--no-wrap skips stated; rc 0 with the '[dry-run]' marker on every plan line; sandbox byte-identical after every run and the fake http_get records zero calls (no network, no writes); hermetic (fake caplift + fake http_get, temp-dir hub, HF_TOKEN removed, all seams restored)\n============================================================\nSCORE: 100 (46/46 checks)\n"
+          }
+        ]
+      },
+      "commit": "842f3a96f3bcc40f9f166ae8f49aac9dea9017ed",
+      "started_at": "2026-12-25T12:22:33.198421+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      },
+      "reasons": [],
+      "push": "failed: error: src refspec dev does not match any\nerror: failed to push some refs to 'https://github.com/charles-le-ponzi/qwen-templates-installer'",
+      "mutation_evidence": "budget-skipped: 52 mutants need at least 3120s of wall clock and the budget is 900s, so the run was skipped and there is no mutation evidence."
     }
   ],
   "runs": {
-    "23636": {
-      "pid": 23636,
-      "heartbeat": "2026-12-23T08:14:32.955651+00:00",
-      "task_id": "round-44",
-      "round": 44
+    "24424": {
+      "pid": 24424,
+      "heartbeat": "2026-12-25T12:48:32.070403+00:00",
+      "task_id": "round-52",
+      "round": 52
     }
   },
   "scout": {
-    "last_run": "2026-12-22T18:22:46.747534+00:00",
+    "last_run": "2026-12-25T12:54:28.409467+00:00",
     "strategies_tried": [
       {
         "strategy": "grow",
@@ -723,40 +846,53 @@
           "verify/ci: add a GitHub Actions workflow that runs pytest and .rsidd/evaluate.py on every push and PR so the 100/100 gate is enforced off-machine",
           "polish/install: --dry-run mode that resolves families, packs, and wrappers and prints the exact plan (downloads, writes, attaches) without touching disk or network writes, hermetic evaluator check"
         ]
+      },
+      {
+        "strategy": "grow",
+        "round": 52,
+        "verdict": "KEEP",
+        "at": "2026-12-25T12:54:28.407292+00:00",
+        "jobs": [
+          "feature/doctor: add a --doctor health-check command that verifies install state (registry, hub cache, wrapper attaches, config validity, pack revisions, installer version) as a grouped pass/warn/fail checklist with exit codes and --json support, hermetic evaluator check",
+          "harden/install: atomic config writes with backup-then-restore for template attach - write to a temp file in the same directory, atomic rename, keep a .bak of the previous config, restore on failed attach, hermetic evaluator check",
+          "feature/update: add an --update mode that applies the pack revision check-updates reports - re-download changed packs, re-wrap, re-attach, verify, with the dry-run plan available first, hermetic evaluator check",
+          "polish/docs: troubleshooting guide in README - common failures (offline install, corrupt config, missing caplift, tampered pack) each with the exact doctor/verify/fix command, hermetic evaluator check"
+        ]
       }
     ],
     "current_strategy": "grow",
     "candidates": [
       {
-        "job": "feature/install: installer self-update check - compare the local caplift_setup.py version against the latest GitHub release tag (semver-ish, skip pre-releases) and print an update-available notice; extend --check-updates to cover the installer itself, hermetic evaluator check",
+        "job": "feature/doctor: add a --doctor health-check command that verifies install state (registry, hub cache, wrapper attaches, config validity, pack revisions, installer version) as a grouped pass/warn/fail checklist with exit codes and --json support, hermetic evaluator check",
         "scope": [
           "caplift_setup.py",
           ".rsidd/evaluate.py"
         ],
-        "score": 54.0,
+        "score": 70.0,
         "queued": true
       },
       {
-        "job": "harden/install: verify downloaded pack bytes against upstream SHA256 when the release manifest publishes checksums - fail loudly on mismatch, keep hash-fallback for manifests without checksums, hermetic evaluator check",
+        "job": "harden/install: atomic config writes with backup-then-restore for template attach - write to a temp file in the same directory, atomic rename, keep a .bak of the previous config, restore on failed attach, hermetic evaluator check",
         "scope": [
           "caplift_setup.py",
           ".rsidd/evaluate.py"
         ],
-        "score": 46.0,
+        "score": 61.0,
         "queued": true
       },
       {
-        "job": "verify/ci: add a GitHub Actions workflow that runs pytest and .rsidd/evaluate.py on every push and PR so the 100/100 gate is enforced off-machine",
-        "scope": [
-          ".github/workflows/ci.yml"
-        ],
-        "score": 41.0,
-        "queued": true
-      },
-      {
-        "job": "polish/install: --dry-run mode that resolves families, packs, and wrappers and prints the exact plan (downloads, writes, attaches) without touching disk or network writes, hermetic evaluator check",
+        "job": "feature/update: add an --update mode that applies the pack revision check-updates reports - re-download changed packs, re-wrap, re-attach, verify, with the dry-run plan available first, hermetic evaluator check",
         "scope": [
           "caplift_setup.py",
+          ".rsidd/evaluate.py"
+        ],
+        "score": 45.0,
+        "queued": true
+      },
+      {
+        "job": "polish/docs: troubleshooting guide in README - common failures (offline install, corrupt config, missing caplift, tampered pack) each with the exact doctor/verify/fix command, hermetic evaluator check",
+        "scope": [
+          "README.md",
           ".rsidd/evaluate.py"
         ],
         "score": 39.0,
@@ -818,6 +954,12 @@
         "verdict": "KEEP",
         "note": "installer self-update check: INSTALLER_VERSION + pure compare_installer_versions + /releases/latest fetch (404 degrades to 'no releases published yet'); --check-updates covers installer in text+JSON; evaluator check 44 (installer-self-update, hermetic). Eval 100 (44/44), suite green, commit 6cb54ea pushed.",
         "at": "2026-12-23T12:21:29.903567+00:00"
+      },
+      {
+        "round": 52,
+        "verdict": "KEEP",
+        "note": "",
+        "at": "2026-12-25T12:55:34.128450+00:00"
       }
     ],
     "last_digest_warning": null
