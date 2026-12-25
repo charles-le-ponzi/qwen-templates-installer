@@ -396,6 +396,38 @@ def _verify_pack_bytes(fname, data, url, token, expected):
         "(fail closed, re-run after checking upstream)")
 
 
+# --- shared pack resolution (round 52) ------------------------------------
+# One resolution rule for "which pack files would a real run download",
+# used by ensure_packs() AND by the --dry-run plan printer, so a preview
+# can never drift from the execution. All four helpers read local state
+# only: no network, no writes.
+
+def _pack_order():
+    """Pack file download order: manifest.json first (it carries checksums)."""
+    return ["manifest.json"] + [f for f in PACK_FILES if f != "manifest.json"]
+
+
+def _pack_dir(fam):
+    """Hub directory where a family's pack files live."""
+    return HUB_MODELS / "ponzles" / fam["pack_subdir"]
+
+
+def _pack_url(fam, fname):
+    """The HuggingFace download URL for one pack file of a family."""
+    return (f"https://huggingface.co/{fam['hf_repo']}/resolve/main/"
+            f"lm-studio/{fam['pack_subdir']}/{fname}")
+
+
+def _missing_pack_files(fam, update):
+    """Pack files a real install would download, in download order.
+
+    Same rule ensure_packs() applies per file: keep what exists unless
+    `update` is set. Reads the local hub dir only.
+    """
+    dst = _pack_dir(fam)
+    return [f for f in _pack_order() if update or not (dst / f).exists()]
+
+
 def ensure_packs(fam, token, update):
     """Download pack files into the hub dir. Existing files are KEPT unless update.
 
@@ -404,9 +436,8 @@ def ensure_packs(fam, token, update):
     file is written. When the manifest publishes no checksums at all, the
     download behavior is exactly the legacy one.
     """
-    dst = HUB_MODELS / "ponzles" / fam["pack_subdir"]
-    ordered = (["manifest.json"]
-               + [f for f in PACK_FILES if f != "manifest.json"])
+    dst = _pack_dir(fam)
+    ordered = _pack_order()
     table, publishes = {}, False
     for f in ordered:
         target = dst / f
@@ -426,7 +457,7 @@ def ensure_packs(fam, token, update):
                 except OSError:
                     table, publishes = {}, False
             continue
-        url = f"https://huggingface.co/{fam['hf_repo']}/resolve/main/lm-studio/{fam['pack_subdir']}/{f}"
+        url = _pack_url(fam, f)
         try:
             data = http_get_with_retry(url, token=token)
             if f == "manifest.json":
@@ -1712,6 +1743,95 @@ def run_uninstall(model_key=None, assume_yes=False):
     return 0 if n_failed == 0 else 1
 
 
+def _print_dry_run_plan(fam, target, tracked, jurl, jdst, no_wrap,
+                        no_attach, update_packs, force_wrap):
+    """Print the exact plan a real install would follow for this family.
+
+    Round 52: --dry-run is a plan-resolution mode, not a fixed banner.
+    Every fact printed here comes from the same resolvers the real run
+    uses (_missing_pack_files for the pack downloads, the shared jurl/jdst
+    for the template file, the caplift listings for the wrap decision,
+    lookup_wrapper_key + _config_path_for for the attach target), so the
+    plan cannot drift from the execution. This function prints only: no
+    downloads, no writes, no subprocess calls. Every line carries the
+    '[dry-run]' marker so tooling can tell plan lines from run lines.
+    """
+    print("\n[dry-run] plan - preview only; nothing is downloaded or written:")
+    step = 0
+
+    # 1. Pack downloads: the same missing-file rule ensure_packs() uses.
+    step += 1
+    missing = _missing_pack_files(fam, update_packs)
+    dst = _pack_dir(fam)
+    if missing:
+        print(f"[dry-run] {step}. download {len(missing)} pack file(s) "
+              f"into {dst}:")
+        for f in missing:
+            print(f"[dry-run]      {f}  <-  {_pack_url(fam, f)}")
+    else:
+        print(f"[dry-run] {step}. packs: nothing missing in {dst}; "
+              "no downloads")
+
+    # 2. Jinja template download + cache write (same URL/path as the run).
+    step += 1
+    print(f"[dry-run] {step}. write {jdst}  <-  {jurl}")
+
+    # 3. Wrap decision: the registry lookup and the tracked list are the
+    #    same sources the real wrap step consults.
+    step += 1
+    wrapper_key = None
+    already = False
+    if target is not None:
+        wrapper_key = lookup_wrapper_key(target["modelKey"])
+        already = any(w.get("modelKey") == target["modelKey"]
+                      for w in tracked)
+    if no_wrap:
+        print(f"[dry-run] {step}. wrap: skipped (--no-wrap)")
+    elif target is None:
+        print(f"[dry-run] {step}. wrap: a real run would stop here - no "
+              f"matching model found for {fam['label']} (exit 1); pass "
+              "--model-key or --no-wrap")
+    elif already:
+        print(f"[dry-run] {step}. wrap: skipped - already wrapped"
+              + (f" as {wrapper_key}" if wrapper_key else "")
+              + "; a real run leaves it untouched")
+    else:
+        cmd = f"caplift wrap {target['modelKey']} --base-model-id {fam['hub']}"
+        if force_wrap:
+            cmd += " --force"
+        print(f"[dry-run] {step}. wrap: would run: {cmd}, then verify "
+              "the wrapper")
+
+    # 4. Attach: the config path comes from the same resolution
+    #    attach_template() applies (_config_path_for mirrors it).
+    step += 1
+    if no_wrap:
+        print(f"[dry-run] {step}. attach: skipped (--no-wrap: nothing "
+              "wrapped to attach to)")
+    elif no_attach:
+        print(f"[dry-run] {step}. attach: skipped (--no-attach)")
+    elif target is None:
+        print(f"[dry-run] {step}. attach: not reached (the wrap step "
+              "fails first)")
+    elif wrapper_key:
+        cfg = _config_path_for(CFG_ROOT, wrapper_key)
+        print(f"[dry-run] {step}. attach: would write the jinja template "
+              f"into {cfg}")
+        print(f"[dry-run]      (wrapper {wrapper_key} for model "
+              f"{target['modelKey']})")
+    elif already:
+        print(f"[dry-run] {step}. attach: a real run would warn - no "
+              f"wrapper for {target['modelKey']} in the caplift registry "
+              "(manual paste fallback)")
+    else:
+        print(f"[dry-run] {step}. attach: the wrapper key is resolved "
+              "from the caplift registry after wrap; the template would "
+              f"then be attached to the wrapper for {target['modelKey']}")
+
+    print("[dry-run] end of plan - no files were written, nothing was "
+          "downloaded.")
+
+
 def run_install(family=None, model_key=None, dry_run=False, no_wrap=False,
                 no_attach=False, update_packs=False, force_wrap=False,
                 env_file=None, batch=None, all_families=False, verbose=True,
@@ -1897,27 +2017,26 @@ def run_install(family=None, model_key=None, dry_run=False, no_wrap=False,
     if target:
         print(f"[target] {target.get('displayName')} ({target.get('modelKey')})")
 
+    # The jinja download URL and cache path are resolved once and shared
+    # by the real run and the dry-run plan, so a preview cannot drift
+    # from the execution (round 52).
+    jurl = f"https://huggingface.co/{fam['hf_repo']}/resolve/main/chat_template.jinja"
+    jdst = CAPLIFT_DIR / f"chat_template-{fam['pack_subdir']}.jinja"
+
     if args.dry_run:
-        print("\n[dry-run] would: download missing packs, download jinja, "
-              + ("wrap via caplift + verify." if not args.no_wrap else "(no-wrap)"))
-        if not args.no_wrap and not args.no_attach:
-            wrapper_key = lookup_wrapper_key(target["modelKey"]) if target else None
-            if wrapper_key:
-                owner, _, name = wrapper_key.partition("/")
-                print(f"[dry-run] would: attach the jinja template to {wrapper_key} "
-                      f"(config: {CFG_ROOT / owner / (name + '.json')})")
-            else:
-                print("[dry-run] would: attach the jinja template to the wrapper "
-                      "(wrapper key resolved from the caplift registry after wrap)")
-        elif args.no_attach:
-            print("[dry-run] attach: skipped (--no-attach)")
+        # Plan-resolution mode: print the exact ordered plan (downloads,
+        # writes, wrap, attach, skips) resolved by the same code the real
+        # run uses, then stop. Nothing is downloaded or written.
+        _print_dry_run_plan(fam, target, tracked, jurl, jdst,
+                            no_wrap=args.no_wrap,
+                            no_attach=args.no_attach,
+                            update_packs=args.update_packs,
+                            force_wrap=args.force_wrap)
         return 0
 
     ensure_packs(fam, token, update=args.update_packs)
 
-    jurl = f"https://huggingface.co/{fam['hf_repo']}/resolve/main/chat_template.jinja"
     CAPLIFT_DIR.mkdir(parents=True, exist_ok=True)
-    jdst = CAPLIFT_DIR / f"chat_template-{fam['pack_subdir']}.jinja"
     try:
         jdst.write_bytes(http_get(jurl, token=token))
         print(f"[jinja] -> {jdst}")

@@ -4055,6 +4055,210 @@ def t_pack_sha256_verify():
             "network, all seams restored)")
 
 
+# 46. Feature: --dry-run plan resolution (round 52). The dry run resolves
+#     families, packs and wrappers through the same code the real install
+#     uses and prints the exact ordered plan (downloads with URLs, writes
+#     with exact paths, wrap, attach, skips) - then stops. Hermetic: the
+#     caplift binary and the network are faked, the hub lives in a temp
+#     dir; the sandbox is proven byte-identical after every plan run and
+#     the fake http_get records zero calls (no network, so no network
+#     writes). CLI surface kept: rc 0, '[dry-run]' banner on every plan
+#     line. HF_TOKEN removed.
+def t_dry_run_plan():
+    import io as _io
+    sys.path.insert(0, str(ROOT))
+    import caplift_setup as cs
+    for name in ("_print_dry_run_plan", "_missing_pack_files",
+                 "_pack_order", "_pack_dir", "_pack_url"):
+        if getattr(cs, name, None) is None:
+            raise AssertionError(f"{name} not implemented")
+
+    jinja_text = "{#- t -#}\nhello 测试\n"
+    jinja_bytes = jinja_text.encode("utf-8")
+    pack = {name: (json.dumps({"revision": 1}).encode("utf-8")
+                   if name == "manifest.json" else b"x")
+            for name in cs.PACK_FILES}
+    files = {}
+    for fam in cs.FAMILIES.values():
+        base = "https://huggingface.co/%s/resolve/main" % fam["hf_repo"]
+        for name, data in pack.items():
+            files["%s/lm-studio/%s/%s" % (base, fam["pack_subdir"], name)] = data
+        files["%s/chat_template.jinja" % base] = jinja_bytes
+
+    model_key = "local/plan-qwen4-35b-a3b"
+    available = [{"modelKey": model_key, "displayName": "Plan Qwen4",
+                  "architecture": "qwen4exp", "publisher": "tester",
+                  "path": "C:/models/plan.gguf", "paramsString": "35B"}]
+
+    def tree_snapshot(root):
+        """Every file under root as rel-path -> bytes (zero-write proof)."""
+        snap = {}
+        for p in sorted(root.rglob("*")):
+            if p.is_file():
+                snap[str(p.relative_to(root))] = p.read_bytes()
+        return snap
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        lms_dir = root / "lmstudio"
+        hub_models = lms_dir / "hub" / "models"
+        caplift_dir = root / "caplift-dir"
+        cfg_root = (lms_dir / ".internal"
+                    / "user-concrete-model-default-config")
+        (lms_dir / "bin").mkdir(parents=True)
+        # find_lms() only checks that this file exists; it never runs it.
+        (lms_dir / "bin" / "lms.exe").write_bytes(b"")
+        hub_models.mkdir(parents=True)
+        caplift_dir.mkdir()
+
+        # Fake caplift binary: python script + platform launcher.
+        script = root / "fake_caplift.py"
+        script.write_text(_FAKE_CAPLIFT_PY, encoding="utf-8")
+        if os.name == "nt":
+            exe = root / "lmstudio-caplift.cmd"
+            exe.write_text('@echo off\r\n"%s" "%s" %%*\r\n'
+                           % (sys.executable, script), encoding="ascii")
+        else:
+            exe = root / "lmstudio-caplift.sh"
+            exe.write_text('#!/bin/sh\nexec "%s" "%s" "$@"\n'
+                           % (sys.executable, script), encoding="ascii")
+            exe.chmod(0o755)
+        avail_file = root / "available.json"
+        avail_file.write_text(json.dumps(available), encoding="utf-8")
+        reg_path = hub_models / ".lmstudio-caplift.json"
+
+        calls = []
+
+        def fake_http_get(url, token=None, as_bytes=True):
+            calls.append(url)
+            if url not in files:
+                raise AssertionError("unexpected download: " + url)
+            data = files[url]
+            return data if as_bytes else data.decode("utf-8")
+
+        real = (cs.LMS_DIR, cs.HUB_MODELS, cs.CAPLIFT_DIR, cs.CAPLIFT_EXE,
+                cs.CAPLIFT_REGISTRY, cs.CFG_ROOT, cs.http_get)
+        env_keys = ("CAPLIFT_FAKE_REGISTRY", "CAPLIFT_FAKE_AVAILABLE",
+                    "CAPLIFT_FAKE_WRAPPER_ROOT", "HF_TOKEN")
+        saved_env = {k: os.environ.get(k) for k in env_keys}
+        cs.LMS_DIR = lms_dir
+        cs.HUB_MODELS = hub_models
+        cs.CAPLIFT_DIR = caplift_dir
+        cs.CAPLIFT_EXE = exe
+        cs.CAPLIFT_REGISTRY = reg_path
+        cs.CFG_ROOT = cfg_root
+        cs.http_get = fake_http_get
+        os.environ["CAPLIFT_FAKE_REGISTRY"] = str(reg_path)
+        os.environ["CAPLIFT_FAKE_AVAILABLE"] = str(avail_file)
+        os.environ["CAPLIFT_FAKE_WRAPPER_ROOT"] = str(hub_models / "local")
+        os.environ.pop("HF_TOKEN", None)
+
+        def run_dry(**kw):
+            """One dry-run in the sandbox; returns (rc, stdout)."""
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cs.run_install(family="2", model_key=model_key,
+                                    dry_run=True, verbose=False, **kw)
+            return rc, buf.getvalue()
+
+        try:
+            fam2 = cs.FAMILIES["2"]
+            jdst = caplift_dir / ("chat_template-%s.jinja"
+                                  % fam2["pack_subdir"])
+            jurl = ("https://huggingface.co/%s/resolve/main/"
+                    "chat_template.jinja" % fam2["hf_repo"])
+
+            # --- (a) fresh sandbox: full plan, ordered steps, zero writes.
+            before = tree_snapshot(root)
+            rc, out = run_dry()
+            after = tree_snapshot(root)
+            assert rc == 0, "dry-run rc %s: %s" % (rc, out[-400:])
+            assert after == before, "dry-run changed the sandbox: %s" % (
+                sorted(set(after) - set(before)) or "existing bytes changed")
+            assert calls == [], ("dry-run must not touch the network at "
+                                 "all (no downloads, no writes): %s" % calls)
+            assert "[dry-run]" in out, out[-400:]
+            # The resolved family and source are named.
+            assert fam2["label"] in out and fam2["hub"] in out, out[-400:]
+            # Every missing pack file is listed with its exact URL and the
+            # hub dir it would land in (same resolver ensure_packs uses).
+            missing = cs._missing_pack_files(fam2, False)
+            assert len(missing) == len(cs.PACK_FILES), missing
+            assert str(cs._pack_dir(fam2)) in out, out[-400:]
+            for f in missing:
+                assert f in out, "plan missing pack file %s: %s" % (f, out)
+                assert cs._pack_url(fam2, f) in out, \
+                    "plan missing download URL for %s" % f
+            # The jinja write names the exact cache path and source URL.
+            assert str(jdst) in out and jurl in out, out[-400:]
+            # The wrap step names the model key and the hub base id.
+            assert model_key in out, out[-400:]
+            # Ordered plan: downloads, then wrap, then attach.
+            i_dl, i_wr, i_at = (out.find(". download"), out.find(". wrap:"),
+                                out.find(". attach:"))
+            assert -1 < i_dl < i_wr < i_at, \
+                "plan steps out of order: %s %s %s" % (i_dl, i_wr, i_at)
+            # Not wrapped yet: the attach step says the wrapper key
+            # resolves from the registry after wrap.
+            assert "after wrap" in out, out[-400:]
+            # Every plan line carries the '[dry-run]' marker.
+            lines = out.splitlines()
+            start = next(i for i, ln in enumerate(lines)
+                         if "[dry-run] plan" in ln)
+            end = next(i for i, ln in enumerate(lines)
+                       if "end of plan" in ln)
+            for ln in lines[start:end + 1]:
+                assert ln.startswith("[dry-run]"), \
+                    "unmarked plan line: %r" % ln
+
+            # --- (b) flags: skips are stated, still zero writes.
+            rc, out = run_dry(no_attach=True)
+            assert rc == 0 and "attach: skipped (--no-attach)" in out, \
+                out[-400:]
+            rc, out = run_dry(no_wrap=True)
+            assert rc == 0 and "wrap: skipped (--no-wrap)" in out, out[-400:]
+            assert tree_snapshot(root) == before, "flag dry-run wrote files"
+            assert calls == [], calls
+
+            # --- (c) already wrapped: wrap skipped, attach names the
+            #     exact config path resolved from the registry.
+            reg_path.write_text(json.dumps({"wrappedModels": [
+                {"modelKey": model_key,
+                 "wrapperModelId": "local/plan-qwen4-35b-a3b-wrapped",
+                 "targetDir": str(hub_models / "local"
+                                  / "plan-qwen4-35b-a3b-wrapped"),
+                 "baseModelId": fam2["hub"]}]}), encoding="utf-8")
+            before = tree_snapshot(root)
+            rc, out = run_dry()
+            assert rc == 0, out[-400:]
+            assert tree_snapshot(root) == before, \
+                "already-wrapped dry-run wrote files (wrap must not run)"
+            assert calls == [], calls
+            assert "already wrapped" in out, out[-400:]
+            cfg_line = cfg_root / "local" / "plan-qwen4-35b-a3b-wrapped.json"
+            assert str(cfg_line) in out, \
+                "attach config path missing from the plan: %s" % out[-400:]
+            assert "local/plan-qwen4-35b-a3b-wrapped" in out, out[-400:]
+        finally:
+            (cs.LMS_DIR, cs.HUB_MODELS, cs.CAPLIFT_DIR, cs.CAPLIFT_EXE,
+             cs.CAPLIFT_REGISTRY, cs.CFG_ROOT, cs.http_get) = real
+            for k, v in saved_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+    return ("dry-run plan resolution: the resolved family/hub, every missing "
+            "pack file with its exact download URL and hub dir, the jinja "
+            "cache write path, the wrap step (or 'already wrapped' skip) and "
+            "the attach target (registry-resolved wrapper key + exact config "
+            "path, or 'resolved after wrap') are all named in order; "
+            "--no-attach/--no-wrap skips stated; rc 0 with the '[dry-run]' "
+            "marker on every plan line; sandbox byte-identical after every "
+            "run and the fake http_get records zero calls (no network, no "
+            "writes); hermetic (fake caplift + fake http_get, temp-dir hub, "
+            "HF_TOKEN removed, all seams restored)")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -4108,6 +4312,7 @@ def main():
     check("download-retry", t_download_retry)
     check("installer-self-update", t_installer_self_update)
     check("pack-sha256-verify", t_pack_sha256_verify)
+    check("dry-run-plan", t_dry_run_plan)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
