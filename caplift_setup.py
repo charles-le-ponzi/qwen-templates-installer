@@ -890,6 +890,356 @@ def _check_updates_pass(env_file, payload):
     return 1 if (n_update or n_fail or n_inst_update) else 0
 
 
+def run_doctor(env_file=None, json_mode=False):
+    """--doctor: read-only health check of the install state.
+
+    Runs a grouped pass/warn/fail checklist over six areas:
+      registry        - the caplift registry exists and parses
+      hub-cache       - every installed/resolved family has its pack files
+      wrapper-attach  - each wrapper's template matches the cached jinja
+      config-validity - each wrapper config parses with the required shape
+      pack-revisions  - local packs vs upstream (network; warn when offline)
+      installer-ver   - this script vs the latest GitHub release (warn when
+                        offline or when no releases are published yet)
+
+    Read-only: nothing is written, downloaded to disk, or mutated. A
+    broken probe degrades to a failed check, never a crash. An update
+    being available is a WARN, not a fail: only a fail flips the exit
+    code (0 = no fails, warnings allowed; 1 = any fail).
+
+    json_mode=True prints exactly one JSON document on stdout (every
+    other line goes to stderr) and keeps the same return code. The
+    envelope shape is documented at json_emit().
+    """
+    for _s in (sys.stdout, sys.stderr):
+        try:
+            _s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    real_stdout = sys.stdout
+    if json_mode:
+        sys.stdout = sys.stderr  # JSON mode: every prose line goes to stderr
+    payload = {"checks": [], "error": None}
+    try:
+        rc = _doctor_pass(env_file, payload)
+    except SystemExit as e:  # only reachable via a broken env file
+        if not json_mode:
+            raise
+        payload["error"] = {"message": e.code if isinstance(e.code, str)
+                            else "doctor could not start"}
+        rc = 1
+    finally:
+        sys.stdout = real_stdout
+    if json_mode:
+        checks = payload["checks"]
+        counts = {"pass": 0, "warn": 0, "fail": 0}
+        for c in checks:
+            counts[c["status"]] = counts.get(c["status"], 0) + 1
+        data = {"checks": checks, "counts": counts,
+                "total": len(checks)}
+        json_emit("doctor", rc == 0, data, payload["error"])
+    return rc
+
+
+def _doctor_check(checks, group, name, status, detail, fix=None):
+    """Append one doctor check record. status is pass/warn/fail."""
+    rec = {"group": group, "check": name, "status": status,
+           "detail": detail}
+    if fix:
+        rec["fix"] = fix
+    checks.append(rec)
+    return rec
+
+
+def _doctor_resolve_families(reg_entries):
+    """Family keys in scope for the hub-cache check.
+
+    A family is in scope when its pack dir holds at least one pack file
+    or a registry entry resolves to it (baseModelId or wrapper name,
+    same matchers the installer uses). Returns sorted family keys.
+    """
+    in_scope = set()
+    for fk, fam in FAMILIES.items():
+        dst = _pack_dir(fam)
+        if any((dst / f).exists() for f in PACK_FILES):
+            in_scope.add(fk)
+    for w in reg_entries:
+        probe = {"displayName": w.get("wrapperModelId", ""),
+                 "path": w.get("targetDir", ""),
+                 "publisher": w.get("baseModelId", "")}
+        for fk, fam in FAMILIES.items():
+            if probe.get("publisher") == fam["hub"] or matches_family(probe, fam):
+                in_scope.add(fk)
+    return sorted(in_scope)
+
+
+def _doctor_cached_jinja(fam_keys):
+    """First existing cached jinja file for the candidate families.
+
+    Returns (path, fam_key) or (None, None). Doctor never downloads: it
+    compares against the jinja a previous install/verify run cached.
+    """
+    for fk in fam_keys:
+        p = CAPLIFT_DIR / ("chat_template-%s.jinja"
+                           % FAMILIES[fk]["pack_subdir"])
+        if p.exists():
+            return p, fk
+    return None, None
+
+
+def _doctor_pass(env_file, payload):
+    """The doctor pass itself. Returns the exit code (0 or 1).
+
+    Every check is wrapped so a broken probe becomes a fail record,
+    never a crash. `payload` collects the check records for the --json
+    envelope. Exit code: 0 when no check failed (warnings allowed),
+    1 when any check failed.
+    """
+    checks = payload["checks"]
+    print("=" * 60)
+    print(" CapLift doctor - install health check (read-only)")
+    print("=" * 60)
+
+    token = None
+    try:
+        if env_file or os.environ.get("HF_TOKEN"):
+            import argparse as _ap
+            token = load_token(_ap.Namespace(env_file=env_file))
+    except SystemExit as e:
+        _doctor_check(checks, "registry", "env-file", "fail", str(e))
+
+    # --- (a) registry: present + parseable ------------------------------
+    reg_entries = []
+    try:
+        reg = json.loads(CAPLIFT_REGISTRY.read_text(encoding="utf-8"))
+        if isinstance(reg, dict) and isinstance(reg.get("wrappedModels"), list):
+            reg_entries = reg["wrappedModels"]
+            _doctor_check(checks, "registry", "registry", "pass",
+                          f"{CAPLIFT_REGISTRY}: {len(reg_entries)} wrapper(s) "
+                          "tracked")
+        else:
+            _doctor_check(checks, "registry", "registry", "fail",
+                          f"{CAPLIFT_REGISTRY} is not a registry object "
+                          "(wrappedModels list missing)",
+                          fix="re-run the installer, or delete the file and "
+                              "re-wrap")
+    except FileNotFoundError:
+        _doctor_check(checks, "registry", "registry", "fail",
+                      f"registry not found: {CAPLIFT_REGISTRY}",
+                      fix="run the installer: python caplift_setup.py")
+    except (OSError, json.JSONDecodeError) as e:
+        _doctor_check(checks, "registry", "registry", "fail",
+                      f"registry unreadable/corrupt ({e})",
+                      fix="re-run the installer, or delete the file and "
+                          "re-wrap")
+
+    # --- (b) hub cache: pack files for installed/resolved families ------
+    fam_keys = _doctor_resolve_families(reg_entries)
+    if not fam_keys:
+        _doctor_check(checks, "hub-cache", "packs", "warn",
+                      "no family packs installed and none resolved from the "
+                      "registry",
+                      fix="run the installer: python caplift_setup.py")
+    for fk in fam_keys:
+        fam = FAMILIES[fk]
+        label = fam["pack_subdir"]
+        try:
+            missing = [f for f in _pack_order()
+                       if not (_pack_dir(fam) / f).exists()]
+            if missing:
+                _doctor_check(checks, "hub-cache", f"packs-{label}", "fail",
+                              f"{label}: missing pack file(s): "
+                              + ", ".join(missing),
+                              fix=f"run the installer: python caplift_setup.py "
+                                  f"--family {fk}")
+            else:
+                _doctor_check(checks, "hub-cache", f"packs-{label}", "pass",
+                              f"{label}: all {len(_pack_order())} pack "
+                              "files present")
+        except OSError as e:
+            _doctor_check(checks, "hub-cache", f"packs-{label}", "fail",
+                          f"{label}: pack dir unreadable ({e})")
+
+    # --- (c)+(d) per-wrapper: config validity + attach content ----------
+    for w in reg_entries:
+        model_key = w.get("modelKey", "?")
+        wrapper_key = w.get("wrapperModelId", "")
+        if not wrapper_key:
+            _doctor_check(checks, "wrapper-attach", model_key, "fail",
+                          "registry entry has no wrapperModelId",
+                          fix="re-run the installer")
+            _doctor_check(checks, "config-validity", model_key, "fail",
+                          "registry entry has no wrapperModelId; config "
+                          "path unknown")
+            continue
+        cfg_path = _config_path_for(CFG_ROOT, wrapper_key)
+        # Family resolution for the cached-jinja pick (same matchers as
+        # verify_one_wrapper): single match wins, else try every family.
+        probe = {"displayName": wrapper_key,
+                 "path": w.get("targetDir", ""),
+                 "publisher": w.get("baseModelId", "")}
+        cand = [k for k, f in FAMILIES.items() if matches_family(probe, f)]
+        if not cand:
+            cand = list(FAMILIES)
+        # (d) config validity: exists, parses, load.fields is a list.
+        cfg = None
+        try:
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if not isinstance(cfg, dict):
+                raise ValueError("config is not a JSON object")
+            fields = cfg.get("load", {}).get("fields")
+            if not isinstance(fields, list):
+                raise ValueError("config load.fields missing/not a list")
+        except FileNotFoundError:
+            _doctor_check(checks, "config-validity", model_key, "fail",
+                          f"config not found: {cfg_path} (never attached?)",
+                          fix="re-run the installer, or use --verify --fix")
+        except (OSError, json.JSONDecodeError, ValueError, AttributeError) as e:
+            _doctor_check(checks, "config-validity", model_key, "fail",
+                          f"config unreadable/corrupt ({e})",
+                          fix="re-run the installer, or use --verify --fix")
+        if cfg is not None:
+            _doctor_check(checks, "config-validity", model_key, "pass",
+                          "config parses; load.fields present")
+            # (c) wrapper attach: template content vs the cached jinja.
+            jpath, jfk = _doctor_cached_jinja(cand)
+            if jpath is not None:
+                try:
+                    ok, detail = verify_attachment(cfg_path, jpath)
+                except Exception as e:  # noqa: BLE001 - probe degrades
+                    ok, detail = False, f"attach probe failed ({e})"
+                if ok:
+                    _doctor_check(checks, "wrapper-attach", model_key,
+                                  "pass", detail)
+                else:
+                    _doctor_check(checks, "wrapper-attach", model_key,
+                                  "fail", detail,
+                                  fix="re-run the installer, or use "
+                                      "--verify --fix")
+            else:
+                n = len([f for f in cfg.get("load", {}).get("fields", [])
+                         if isinstance(f, dict)
+                         and f.get("key") == "llm.load.promptTemplate"])
+                if n == 1:
+                    _doctor_check(checks, "wrapper-attach", model_key,
+                                  "warn",
+                                  "template attached; content NOT compared "
+                                  "(no cached jinja on disk)",
+                                  fix="run --verify online to compare "
+                                      "against a fresh download")
+                else:
+                    _doctor_check(checks, "wrapper-attach", model_key,
+                                  "fail",
+                                  f"{n} promptTemplate field(s) (expected "
+                                  "1); no cached jinja to compare",
+                                  fix="re-run the installer, or use "
+                                      "--verify --fix")
+
+    # --- (e) pack revisions: local vs upstream (network, warn offline) --
+    n_rev_checked = 0
+    for fk in fam_keys:
+        fam = FAMILIES[fk]
+        label = fam["pack_subdir"]
+        pack_dir = _pack_dir(fam)
+        if not (pack_dir / "manifest.json").exists():
+            continue  # hub-cache already reported the missing files
+        n_rev_checked += 1
+        try:
+            local, manifest_ok = _read_local_pack(pack_dir)
+            if not manifest_ok:
+                _doctor_check(checks, "pack-revisions", label, "fail",
+                              "local manifest.json is missing or corrupt",
+                              fix=f"run the installer: python caplift_setup.py "
+                                  f"--family {fk} --update-packs")
+                continue
+            upstream, raw, err = _fetch_upstream_manifest(fam, token=token)
+            if upstream is None:
+                _doctor_check(checks, "pack-revisions", label, "warn",
+                              f"could not compare with upstream - {err}",
+                              fix="re-run --doctor when the network is back")
+                continue
+            up = {"revision": upstream.get("revision"),
+                  "manifest_sha": hashlib.sha256(raw).hexdigest(),
+                  "model_sha": None}
+            verdict, detail = compare_pack_versions(local, up)
+            if verdict == "up-to-date":
+                _doctor_check(checks, "pack-revisions", label, "pass",
+                              f"up-to-date ({detail})")
+            elif verdict == "update-available":
+                _doctor_check(checks, "pack-revisions", label, "warn",
+                              f"update available ({detail})",
+                              fix=f"run the installer: python caplift_setup.py "
+                                  f"--family {fk} --update-packs")
+            else:
+                _doctor_check(checks, "pack-revisions", label, "warn",
+                              f"version unknown ({detail})")
+        except Exception as e:  # noqa: BLE001 - a broken probe is a fail
+            _doctor_check(checks, "pack-revisions", label, "fail",
+                          f"revision probe failed ({e})")
+    if n_rev_checked == 0 and fam_keys:
+        _doctor_check(checks, "pack-revisions", "revisions", "warn",
+                      "no installed manifest to compare (pack files "
+                      "missing? see hub-cache)")
+
+    # --- (f) installer version (network, warn offline/404) --------------
+    try:
+        inst_tag, inst_err = _fetch_installer_release()
+        if inst_tag is not None:
+            verdict, detail = compare_installer_versions(
+                INSTALLER_VERSION, inst_tag)
+            if verdict == "up-to-date":
+                _doctor_check(checks, "installer-ver", "installer", "pass",
+                              f"up-to-date ({detail})")
+            elif verdict == "update-available":
+                _doctor_check(checks, "installer-ver", "installer", "warn",
+                              f"update available ({detail})",
+                              fix="download the latest caplift_setup.py "
+                                  "from the GitHub releases page")
+            else:
+                _doctor_check(checks, "installer-ver", "installer", "warn",
+                              f"version unknown ({detail})")
+        else:
+            _doctor_check(checks, "installer-ver", "installer", "warn",
+                          f"could not check - {inst_err}",
+                          fix="re-run --doctor when the network is back")
+    except Exception as e:  # noqa: BLE001 - a broken probe is a warn here
+        _doctor_check(checks, "installer-ver", "installer", "warn",
+                      f"version probe failed ({e})")
+
+    # --- summary: stable group by area (first appearance wins), so the
+    #     rendered report and the --json checks share one order.
+    order = []
+    for c in checks:
+        if c["group"] not in order:
+            order.append(c["group"])
+    checks[:] = [c for g in order for c in checks if c["group"] == g]
+    n_pass = sum(1 for c in checks if c["status"] == "pass")
+    n_warn = sum(1 for c in checks if c["status"] == "warn")
+    n_fail = sum(1 for c in checks if c["status"] == "fail")
+    print("=" * 60)
+    for g in order:
+        print(f"[doctor] {g}:")
+        for c in checks:
+            if c["group"] != g:
+                continue
+            mark = {"pass": "PASS", "warn": "WARN", "fail": "FAIL"}[c["status"]]
+            print(f"[doctor]   [{mark}] {c['check']}: {c['detail']}")
+            if c.get("fix"):
+                print(f"[doctor]          fix: {c['fix']}")
+    print("-" * 60)
+    print(f"[doctor] summary: {n_pass} pass, {n_warn} warn, {n_fail} fail")
+    if n_fail:
+        print("[doctor] RESULT: FAIL - problems found above; see the fix "
+              "lines")
+    elif n_warn:
+        print("[doctor] RESULT: OK with warnings - the install works; the "
+              "warnings are advisory")
+    else:
+        print("[doctor] RESULT: OK - install is healthy")
+    print("=" * 60)
+    return 1 if n_fail else 0
+
+
 def caplift_json(caplift, lms, *extra):
     cmd = [caplift, "list", "--json", *extra]
     if lms:
@@ -2382,12 +2732,19 @@ def main():
                          "packs are up-to-date and no installer update is "
                          "available, 1 when an update is available or a pack "
                          "check could not complete (offline)")
+    ap.add_argument("--doctor", action="store_true",
+                    help="read-only health check: grouped pass/warn/fail "
+                         "checklist over the registry, hub cache, wrapper "
+                         "attaches, config validity, pack revisions and the "
+                         "installer version. Writes nothing; an update "
+                         "being available is a warning. Exit 0 when no "
+                         "check failed (warnings allowed), 1 on any fail")
     ap.add_argument("--json", action="store_true",
                     help="machine-readable output for scripts: with --verify, "
-                         "--fix, --check-updates, --batch or --all-families, "
-                         "print exactly one JSON document on stdout (all "
-                         "other text goes to stderr). Exit codes do not "
-                         "change. Not valid with --uninstall or --tui")
+                         "--fix, --check-updates, --doctor, --batch or "
+                         "--all-families, print exactly one JSON document on "
+                         "stdout (all other text goes to stderr). Exit codes "
+                         "do not change. Not valid with --uninstall or --tui")
     ap.add_argument("--tui", action="store_true", help="launch the interactive TUI (tui.py)")
     args = ap.parse_args()
     if args.json:
@@ -2398,12 +2755,29 @@ def main():
         if args.tui:
             raise SystemExit("ERROR: --json cannot be combined with --tui")
         if not (args.verify or args.fix or args.check_updates
-                or args.batch is not None or args.all_families):
+                or args.doctor or args.batch is not None
+                or args.all_families):
             raise SystemExit("ERROR: --json needs one of --verify, --fix, "
-                             "--check-updates, --batch or --all-families")
+                             "--check-updates, --doctor, --batch or "
+                             "--all-families")
         if args.model_key and (args.batch is not None or args.all_families):
             raise SystemExit("ERROR: --model-key cannot be combined with "
                              "--batch/--all-families")
+    if args.doctor:
+        # --doctor is a standalone read-only mode. Combining it with a
+        # mode that writes or runs a different flow fails loudly here,
+        # before any check starts: ERROR on stderr, EMPTY stdout, and
+        # exit 2 (the usage-error code argparse and the other guards
+        # use for bad flag combos).
+        for flag in ("--uninstall", "--tui", "--verify", "--fix",
+                     "--check-updates", "--batch", "--all-families",
+                     "--dry-run"):
+            if getattr(args, flag.lstrip("-").replace("-", "_")):
+                print(f"ERROR: --doctor cannot be combined with {flag}",
+                      file=sys.stderr)
+                raise SystemExit(2)
+        raise SystemExit(run_doctor(env_file=args.env_file,
+                                    json_mode=args.json))
     if args.uninstall:
         raise SystemExit(run_uninstall(model_key=args.model_key, assume_yes=args.yes))
     if args.verify or args.fix:

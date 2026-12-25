@@ -4259,6 +4259,270 @@ def t_dry_run_plan():
             "HF_TOKEN removed, all seams restored)")
 
 
+# 47. Feature: --doctor health check (round 53). A read-only grouped
+#     pass/warn/fail checklist over six areas: registry, hub-cache,
+#     wrapper-attach, config-validity, pack-revisions and installer-ver.
+#     Exit 0 when no check failed (warnings allowed), 1 on any fail; an
+#     available update is a WARN, never a fail. --json prints the one
+#     envelope {ok, mode, data, error} with per-status counts that match
+#     the rendered summary. Hermetic: temp-dir sandbox hub + registry +
+#     configs, fake http_get (zero real network), HF_TOKEN removed, all
+#     seams restored after. The sandbox is byte-identical after every
+#     doctor run (read-only proof).
+def t_doctor():
+    import io as _io
+    import inspect
+    import urllib.error
+    sys.path.insert(0, str(ROOT))
+    import caplift_setup as cs
+    for name in ("run_doctor", "_doctor_pass", "_doctor_check",
+                 "_doctor_resolve_families", "_doctor_cached_jinja"):
+        if getattr(cs, name, None) is None:
+            raise AssertionError(f"{name} not implemented")
+    if "json_mode" not in inspect.signature(cs.run_doctor).parameters:
+        raise AssertionError("run_doctor() has no json_mode parameter")
+
+    KEYS = {"ok", "mode", "data", "error"}  # the one stable envelope shape
+
+    def parse(out):
+        doc = json.loads(out)
+        assert set(doc) == KEYS, f"envelope keys {set(doc)} != {KEYS}"
+        assert isinstance(doc["ok"], bool)
+        assert isinstance(doc["mode"], str) and doc["mode"]
+        assert doc["error"] is None or (isinstance(doc["error"], dict)
+                                        and "message" in doc["error"])
+        assert "\x1b" not in out, "ANSI codes in JSON stdout"
+        assert out.count("\n") == 1, "stdout must be one line"
+        return doc
+
+    jinja_text = "{#- t -#}\nhello 测试\n"
+    saved_token = os.environ.pop("HF_TOKEN", None)
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        hub = root / "hub" / "models"
+        cfg_root = root / "cfg"
+        caplift_dir = root / "caplift"
+        hub.mkdir(parents=True)
+        cfg_root.mkdir()
+        caplift_dir.mkdir()
+        reg_path = hub / ".lmstudio-caplift.json"
+        subdir = cs.FAMILIES["2"]["pack_subdir"]
+
+        def install_pack(revision=1):
+            pd = hub / "ponzles" / subdir
+            pd.mkdir(parents=True, exist_ok=True)
+            for f in cs.PACK_FILES:
+                body = (json.dumps({"type": "hub", "revision": revision})
+                        if f == "manifest.json" else "model: fake\n")
+                (pd / f).write_text(body, encoding="utf-8")
+
+        def write_registry(entries):
+            reg_path.write_text(json.dumps({"wrappedModels": entries}),
+                                encoding="utf-8")
+
+        def healthy_install():
+            install_pack()
+            write_registry([
+                {"modelKey": "local/good-1",
+                 "wrapperModelId": "local/wrap-1", "targetDir": "",
+                 "baseModelId": cs.FAMILIES["2"]["hub"]}])
+            j = caplift_dir / ("chat_template-%s.jinja" % subdir)
+            j.write_text(jinja_text, encoding="utf-8")
+            cs.attach_template(cfg_root, "local/wrap-1", j)
+
+        def tamper_attach():
+            p = cfg_root / "local" / "wrap-1.json"
+            data = json.loads(p.read_text(encoding="utf-8"))
+            for f in data["load"]["fields"]:
+                if f.get("key") == "llm.load.promptTemplate":
+                    f["value"]["jinjaPromptTemplate"]["template"] = "x"
+            p.write_text(json.dumps(data), encoding="utf-8")
+
+        def snap():
+            return {str(p.relative_to(root)): p.read_bytes()
+                    for p in sorted(root.rglob("*")) if p.is_file()}
+
+        state = {"offline": False, "upstream_revision": 1,
+                 "installer_tag": None}
+
+        def fake_http_get(url, token=None, as_bytes=True):
+            if state["offline"]:
+                raise urllib.error.URLError("simulated offline")
+            if url.endswith("/manifest.json"):
+                body = json.dumps({"type": "hub",
+                                   "revision": state["upstream_revision"]}
+                                  ).encode("utf-8")
+                return body if as_bytes else body.decode("utf-8")
+            if url == cs.SELF_UPDATE_API:
+                tag = state["installer_tag"] or ("v" + cs.INSTALLER_VERSION)
+                body = json.dumps({"tag_name": tag}).encode("utf-8")
+                return body if as_bytes else body.decode("utf-8")
+            raise AssertionError("unexpected fetch: " + url)
+
+        real = (cs.HUB_MODELS, cs.CAPLIFT_REGISTRY, cs.CFG_ROOT,
+                cs.CAPLIFT_DIR, cs.http_get)
+        cs.HUB_MODELS = hub
+        cs.CAPLIFT_REGISTRY = reg_path
+        cs.CFG_ROOT = cfg_root
+        cs.CAPLIFT_DIR = caplift_dir
+        cs.http_get = fake_http_get
+        try:
+            def run_doctor(json_mode=False):
+                out, err = _io.StringIO(), _io.StringIO()
+                with contextlib.redirect_stdout(out), \
+                        contextlib.redirect_stderr(err):
+                    rc = cs.run_doctor(json_mode=json_mode)
+                return rc, out.getvalue(), err.getvalue()
+
+            # --- (1) healthy install: all checks pass, exit 0, and the
+            #     sandbox is byte-identical afterwards (read-only).
+            healthy_install()
+            before = snap()
+            rc, out, err = run_doctor()
+            assert rc == 0, f"healthy doctor rc {rc}: {out[-400:]}"
+            assert snap() == before, "doctor wrote files (must be read-only)"
+            for marker in ("[doctor] registry:", "[doctor] hub-cache:",
+                           "[doctor] config-validity:",
+                           "[doctor] wrapper-attach:",
+                           "[doctor] pack-revisions:",
+                           "[doctor] installer-ver:"):
+                assert marker in out, f"missing group {marker}: {out[-400:]}"
+            assert out.count("[PASS]") == 6, out[-400:]
+            assert "[WARN]" not in out and "[FAIL]" not in out, out[-400:]
+            assert "6 pass, 0 warn, 0 fail" in out, out[-400:]
+            assert "RESULT: OK - install is healthy" in out, out[-400:]
+
+            # --- (2) --json envelope: counts match the rendered summary.
+            rc, out, err = run_doctor(json_mode=True)
+            doc = parse(out)
+            assert rc == 0 and doc["ok"] is True and doc["mode"] == "doctor"
+            assert doc["error"] is None
+            assert doc["data"]["counts"] == {"pass": 6, "warn": 0, "fail": 0}
+            assert doc["data"]["total"] == len(doc["data"]["checks"]) == 6
+            for c in doc["data"]["checks"]:
+                assert {"group", "check", "status", "detail"} <= set(c)
+                assert c["status"] in ("pass", "warn", "fail")
+            groups = {c["group"] for c in doc["data"]["checks"]}
+            assert groups == {"registry", "hub-cache", "config-validity",
+                              "wrapper-attach", "pack-revisions",
+                              "installer-ver"}, groups
+            assert "[doctor]" not in out and "[doctor]" in err
+
+            # --- (3) broken case: tampered attach -> that check fails,
+            #     exit 1; read-only still holds.
+            tamper_attach()
+            before = snap()
+            rc, out, err = run_doctor()
+            assert rc == 1, f"tampered doctor must fail: {out[-400:]}"
+            assert "[FAIL] local/good-1" in out, out[-400:]
+            assert "mismatch" in out and "fix:" in out, out[-400:]
+            assert "RESULT: FAIL" in out, out[-400:]
+            assert snap() == before, "failing doctor wrote files"
+            rc, out, err = run_doctor(json_mode=True)
+            doc = parse(out)
+            assert rc == 1 and doc["ok"] is False
+            assert doc["data"]["counts"]["fail"] == 1, doc["data"]
+            failed = [c for c in doc["data"]["checks"]
+                      if c["status"] == "fail"]
+            assert failed and failed[0]["check"] == "local/good-1"
+            assert failed[0].get("fix"), "failing check needs a fix line"
+            # repair for the next case
+            j = caplift_dir / ("chat_template-%s.jinja" % subdir)
+            cs.attach_template(cfg_root, "local/wrap-1", j)
+
+            # --- (4) warn-only case: offline network -> pack-revisions
+            #     and installer-ver WARN, exit 0 (warnings never block).
+            state["offline"] = True
+            before = snap()
+            rc, out, err = run_doctor()
+            assert rc == 0, f"warn-only doctor must exit 0: {out[-400:]}"
+            assert "could not compare with upstream" in out, out[-400:]
+            assert "could not check" in out, out[-400:]
+            assert "[FAIL]" not in out, out[-400:]
+            assert "RESULT: OK with warnings" in out, out[-400:]
+            assert snap() == before, "offline doctor wrote files"
+            rc, out, err = run_doctor(json_mode=True)
+            doc = parse(out)
+            assert rc == 0 and doc["ok"] is True
+            assert doc["data"]["counts"] == {"pass": 4, "warn": 2, "fail": 0}
+            state["offline"] = False
+
+            # --- (5) update-available is a WARN, not a fail: rc stays 0.
+            state["upstream_revision"] = 99
+            state["installer_tag"] = "v99.0.0"
+            rc, out, err = run_doctor()
+            assert rc == 0, f"update-available must warn, not fail: {out[-400:]}"
+            assert out.count("[WARN]") == 2, out[-400:]
+            assert "--update-packs" in out, out[-400:]
+            state["upstream_revision"] = 1
+            state["installer_tag"] = None
+
+            # --- (6) missing registry -> fail; missing pack file -> fail.
+            reg_path.unlink()
+            before = snap()
+            rc, out, err = run_doctor()
+            assert rc == 1 and "[FAIL] registry: registry not found" in out
+            assert snap() == before
+            write_registry([])
+            install_pack()
+            (hub / "ponzles" / subdir / "model.yaml").unlink()
+            rc, out, err = run_doctor()
+            assert rc == 1, out[-400:]
+            assert "missing pack file(s): model.yaml" in out, out[-400:]
+            assert "--family 2" in out, "fix line must name the family"
+
+            # --- (7) a broken probe degrades to a record, never a crash.
+            write_registry([
+                {"modelKey": "local/good-1",
+                 "wrapperModelId": "local/wrap-1", "targetDir": "",
+                 "baseModelId": cs.FAMILIES["2"]["hub"]}])
+            real_read = cs._read_local_pack
+
+            def boom(_pack_dir):
+                raise RuntimeError("probe exploded")
+
+            cs._read_local_pack = boom
+            try:
+                rc, out, err = run_doctor()
+            finally:
+                cs._read_local_pack = real_read
+            assert rc == 1 and "revision probe failed" in out, out[-400:]
+        finally:
+            (cs.HUB_MODELS, cs.CAPLIFT_REGISTRY, cs.CFG_ROOT,
+             cs.CAPLIFT_DIR, cs.http_get) = real
+    if saved_token is not None:
+        os.environ["HF_TOKEN"] = saved_token
+
+    # --- CLI surface: --doctor in --help; conflicting modes fail loudly
+    #     with exit 2 and EMPTY stdout (they never start a run). These
+    #     subprocess calls die in argument validation, so they touch
+    #     nothing (no config, no network).
+    r = subprocess.run([sys.executable, str(SCRIPT), "--help"],
+                       capture_output=True, text=True, timeout=60,
+                       encoding="utf-8", errors="replace")
+    assert r.returncode == 0 and "--doctor" in r.stdout, r.stdout[-200:]
+    for argv in (["--doctor", "--uninstall"], ["--doctor", "--tui"],
+                 ["--doctor", "--verify"], ["--doctor", "--check-updates"],
+                 ["--doctor", "--dry-run"]):
+        r = subprocess.run([sys.executable, str(SCRIPT), *argv],
+                           capture_output=True, text=True, timeout=120,
+                           encoding="utf-8", errors="replace")
+        assert r.returncode == 2, f"{argv} must exit 2: {r.stdout[-200:]}"
+        assert r.stdout == "", f"{argv} wrote to stdout: {r.stdout[-200:]}"
+        assert "ERROR: --doctor cannot be combined" in r.stderr, r.stderr[-300:]
+    return ("--doctor: grouped pass/warn/fail checklist over registry, "
+            "hub-cache, config-validity, wrapper-attach, pack-revisions "
+            "and installer-ver; healthy install all-pass exit 0; tampered "
+            "attach fails that check with a fix line (exit 1); offline "
+            "warn-only exit 0; update-available is a WARN (exit 0); "
+            "missing registry/pack fail (exit 1); broken probes degrade "
+            "to records; --json envelope {ok,mode,data,error} with counts "
+            "matching the rendered summary; sandbox byte-identical after "
+            "every run (read-only); --doctor in --help; conflicting modes "
+            "exit 2 with empty stdout; hermetic (fake http_get, temp-dir "
+            "hub, HF_TOKEN removed, all seams restored)")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -4313,6 +4577,7 @@ def main():
     check("installer-self-update", t_installer_self_update)
     check("pack-sha256-verify", t_pack_sha256_verify)
     check("dry-run-plan", t_dry_run_plan)
+    check("doctor", t_doctor)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
