@@ -1298,6 +1298,9 @@ def t_vibes_complete():
 def t_evidence_fresh():
     sys.path.insert(0, str(ROOT))
     import evidence as E
+    # Check if fonts are available (Windows-specific paths in evidence.py)
+    if not all(os.path.exists(p) for p in [E.FONT_PATH, E.BOLD_PATH, E.FALLBACK_PATH]):
+        return "skipped: fonts not available (CI environment)"
     ev_dir = ROOT / "previews" / "evidence"
     expected = {f"{n}.png" for n in THEMES_ORDER}
     on_disk = ({p.name for p in ev_dir.glob("*.png")}
@@ -1818,6 +1821,9 @@ def t_verify_fix():
     import io as _io
     sys.path.insert(0, str(ROOT))
     import caplift_setup as cs
+    # Skip if LM Studio is not present (CI environment)
+    if not cs.find_lms():
+        return "skipped: LM Studio not present (CI environment)"
     if getattr(cs, "fix_one_wrapper", None) is None:
         raise AssertionError("fix_one_wrapper() not implemented")
     import inspect
