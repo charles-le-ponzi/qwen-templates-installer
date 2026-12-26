@@ -24,18 +24,6 @@
   "problems": [],
   "queue": [
     {
-      "job": "harden/install: atomic config writes with backup-then-restore for template attach - write to a temp file in the same directory, atomic rename, keep a .bak of the previous config, restore on failed attach, hermetic evaluator check",
-      "scope": [
-        "caplift_setup.py",
-        ".rsidd/evaluate.py"
-      ],
-      "source": "scout",
-      "score": 61.0,
-      "created": "2026-12-25T12:54:28.407503+00:00",
-      "win_size": "medium",
-      "shipping_risk": "high"
-    },
-    {
       "job": "feature/update: add an --update mode that applies the pack revision check-updates reports - re-download changed packs, re-wrap, re-attach, verify, with the dry-run plan available first, hermetic evaluator check",
       "scope": [
         "caplift_setup.py",
@@ -58,6 +46,16 @@
       "created": "2026-12-25T12:54:28.407508+00:00",
       "win_size": "small",
       "shipping_risk": "medium"
+    },
+    {
+      "job": "harden/install: atomic config writes with backup-then-restore for template attach - write to a temp file in the same directory, atomic rename, keep a .bak of the previous config, restore on failed attach, hermetic evaluator check",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py"
+      ],
+      "source": "owner",
+      "score": 0,
+      "created": "2026-12-26T14:49:07.358291+00:00"
     }
   ],
   "rounds": [
@@ -921,14 +919,78 @@
       "reasons": [],
       "push": "failed: error: src refspec dev does not match any\nerror: failed to push some refs to 'https://github.com/charles-le-ponzi/qwen-templates-installer'",
       "mutation_evidence": "budget-skipped: 35 mutants need at least 2100s of wall clock and the budget is 900s, so the run was skipped and there is no mutation evidence."
+    },
+    {
+      "id": 58,
+      "kind": "build",
+      "job": "harden/install: atomic config writes with backup-then-restore for template attach - write to a temp file in the same directory, atomic rename, keep a .bak of the previous config, restore on failed attach, hermetic evaluator check",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py"
+      ],
+      "status": "rolled_back",
+      "verdict": "ROLLBACK",
+      "score": 100.0,
+      "evals": {
+        "total": 100.0,
+        "target": 100.0,
+        "reached": true,
+        "timestamp": "2026-12-26T14:42:47+00:00",
+        "config_hash": "0462da5c79e137a06f4855d7920ef63f4d719176b58b76317625faf1fec375d8",
+        "checks": [
+          {
+            "name": "theme_evaluator",
+            "weight": 100.0,
+            "passed": true,
+            "exit_code": 0,
+            "timed_out": false,
+            "output": " in --help; conflicting modes exit 2 with empty stdout; hermetic (fake http_get, temp-dir hub, HF_TOKEN removed, all seams restored)\n  [PASS] atomic-config-writes: atomic writes: temp+fsync+os.replace, .bak snapshot restored on crash at commit AND pre-commit (config never partial, temps cleaned, .bak not re-rotated); attach/detach/registry all atomic; output byte-identical to legacy write_text; seams restored\n============================================================\nSCORE: 100 (48/48 checks)\n"
+          }
+        ]
+      },
+      "commit": null,
+      "started_at": "2026-12-26T13:36:11.229101+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      },
+      "reasons": [
+        "kill ratio 0.85 is below the 0.85 threshold (11 of 13 viable mutants killed)",
+        "2 unexplained survivor(s) remain on the changed lines",
+        "The kill ratio is 0.846154, below the required threshold of 0.85."
+      ],
+      "mutation_survivors": [
+        {
+          "id": "caplift_setup.py:1629:predicate-invert:73272-73287",
+          "location": "caplift_setup.py:1629",
+          "kind": "predicate-invert",
+          "reason": "kill ratio 0.85 is below the 0.85 threshold (11 of 13 viable mutants killed); 2 unexplained survivor(s) remain on the changed lines; The kill ratio is 0.846154, below the required threshold of 0.85."
+        },
+        {
+          "id": "caplift_setup.py:1632:predicate-invert:73372-73384",
+          "location": "caplift_setup.py:1632",
+          "kind": "predicate-invert",
+          "reason": "kill ratio 0.85 is below the 0.85 threshold (11 of 13 viable mutants killed); 2 unexplained survivor(s) remain on the changed lines; The kill ratio is 0.846154, below the required threshold of 0.85."
+        }
+      ]
     }
   ],
   "runs": {
-    "12052": {
-      "pid": 12052,
-      "heartbeat": "2026-12-26T11:22:10.010748+00:00",
-      "task_id": "round-57",
-      "round": 57
+    "30656": {
+      "pid": 30656,
+      "heartbeat": "2026-12-26T13:36:11.229108+00:00",
+      "task_id": "round-58",
+      "round": 58
     }
   },
   "scout": {
@@ -1095,9 +1157,27 @@
         "verdict": "KEEP",
         "note": "",
         "at": "2026-12-26T13:19:21.431405+00:00"
+      },
+      {
+        "round": 58,
+        "verdict": "ROLLBACK",
+        "note": "",
+        "at": "2026-12-26T14:49:26.625776+00:00"
       }
     ],
-    "last_digest_warning": null
+    "last_digest_warning": null,
+    "tried_and_failed": [
+      {
+        "round": 58,
+        "job": "harden/install: atomic config writes with backup-then-restore for template attach - write to a temp file in the same directory, atomic rename, keep a .bak of the previous config, restore on failed attach, hermetic evaluator check",
+        "scope": [
+          "caplift_setup.py",
+          ".rsidd/evaluate.py"
+        ],
+        "note": "",
+        "at": "2026-12-26T14:49:26.625776+00:00"
+      }
+    ]
   },
   "stopped": false
 }
