@@ -18,7 +18,7 @@
   "meta": {
     "last_selfcheck": null,
     "suite_pass": true,
-    "last_compact": "2026-12-25T13:04:13.185300+00:00",
+    "last_compact": "2026-12-26T11:17:09.851136+00:00",
     "compact_keep": 20
   },
   "problems": [],
@@ -114,38 +114,6 @@
       "evals": null,
       "commit": null,
       "started_at": "2026-12-19T05:16:55.929984+00:00",
-      "verified": [],
-      "not_verified": []
-    },
-    {
-      "id": 34,
-      "kind": "build",
-      "job": "feature/UX: complete install progress indicator - round 27 was stale, finish the in-frame progress display for pack download/wrap/attach/verify steps",
-      "scope": [
-        "tui.py",
-        ".rsidd/evaluate.py"
-      ],
-      "status": "committed",
-      "verdict": "KEEP",
-      "score": 100.0,
-      "evals": {
-        "total": 100.0,
-        "target": 100.0,
-        "reached": true,
-        "timestamp": "2026-12-19T10:07:20+00:00",
-        "checks": [
-          {
-            "name": "theme_evaluator",
-            "weight": 100.0,
-            "passed": true,
-            "exit_code": 0,
-            "timed_out": false,
-            "output": "tach/verify), wrap-fail, attach-WARNING visible at rc 0, no-wrap/no-attach/dry-run skipped, summary verdict; run_install_tracked: rc + kwargs pass-through, zero raw-output leaks, per-step status glyphs in-frame (running seen live), partial writes buffered; SystemExit/exception -> failed step + in-frame error, no crash; final screen summary in-frame + inline error slot; tee passthrough; _run wiring; <=100 cols\n============================================================\nSCORE: 100 (40/40 checks)\n"
-          }
-        ]
-      },
-      "commit": "ce69912c98655edd232c2f996394aac472b2e441",
-      "started_at": "2026-12-19T06:29:18.843118+00:00",
       "verified": [],
       "not_verified": []
     },
@@ -803,14 +771,164 @@
       "reasons": [],
       "push": "failed: error: src refspec dev does not match any\nerror: failed to push some refs to 'https://github.com/charles-le-ponzi/qwen-templates-installer'",
       "mutation_evidence": "budget-skipped: 120 mutants need at least 7200s of wall clock and the budget is 900s, so the run was skipped and there is no mutation evidence."
+    },
+    {
+      "id": 54,
+      "kind": "build",
+      "job": "harden/install: atomic config writes with backup-then-restore for template attach",
+      "scope": [
+        "caplift_setup.py .rsidd/evaluate.py"
+      ],
+      "status": "stale",
+      "verdict": null,
+      "score": null,
+      "evals": null,
+      "commit": null,
+      "started_at": "2026-12-26T08:33:14.312026+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "BLOCK",
+        "reasons": [
+          "The scope names a file that does not exist: caplift_setup.py .rsidd/evaluate.py"
+        ],
+        "findings": [
+          {
+            "kind": "breaks",
+            "text": "The scope names a file that does not exist: caplift_setup.py .rsidd/evaluate.py"
+          }
+        ],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      }
+    },
+    {
+      "id": 55,
+      "kind": "build",
+      "job": "harden/install: atomic config writes with backup-then-restore for template attach",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py"
+      ],
+      "status": "stale",
+      "verdict": null,
+      "score": null,
+      "evals": null,
+      "commit": null,
+      "started_at": "2026-12-26T08:45:00.822546+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      }
+    },
+    {
+      "id": 56,
+      "kind": "build",
+      "job": "harden/install: atomic config writes with backup-then-restore for template attach",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py",
+        "tests/test_atomic_config.py"
+      ],
+      "status": "stale",
+      "verdict": null,
+      "score": null,
+      "evals": null,
+      "commit": null,
+      "started_at": "2026-12-26T11:20:22.488180+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "BLOCK",
+        "reasons": [
+          "The scope names a file that does not exist: tests/test_atomic_config.py"
+        ],
+        "findings": [
+          {
+            "kind": "breaks",
+            "text": "The scope names a file that does not exist: tests/test_atomic_config.py"
+          }
+        ],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      }
+    },
+    {
+      "id": 57,
+      "kind": "build",
+      "job": "harden/install: atomic config writes with backup-then-restore for template attach",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py",
+        "tests/"
+      ],
+      "status": "committed",
+      "verdict": "KEEP",
+      "score": 100.0,
+      "evals": {
+        "total": 100.0,
+        "target": 100.0,
+        "reached": true,
+        "timestamp": "2026-12-26T12:28:48+00:00",
+        "config_hash": "0462da5c79e137a06f4855d7920ef63f4d719176b58b76317625faf1fec375d8",
+        "checks": [
+          {
+            "name": "theme_evaluator",
+            "weight": 100.0,
+            "passed": true,
+            "exit_code": 0,
+            "timed_out": false,
+            "output": " in --help; conflicting modes exit 2 with empty stdout; hermetic (fake http_get, temp-dir hub, HF_TOKEN removed, all seams restored)\n  [PASS] atomic-config-writes: atomic writes: temp+fsync+os.replace, .bak snapshot restored on crash at commit AND pre-commit (config never partial, temps cleaned, .bak not re-rotated); attach/detach/registry all atomic; output byte-identical to legacy write_text; seams restored\n============================================================\nSCORE: 100 (48/48 checks)\n"
+          }
+        ]
+      },
+      "commit": "27bfa54646a1b632243ae70099d74382896c347b",
+      "started_at": "2026-12-26T11:22:10.010739+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      },
+      "reasons": [],
+      "push": "failed: error: src refspec dev does not match any\nerror: failed to push some refs to 'https://github.com/charles-le-ponzi/qwen-templates-installer'",
+      "mutation_evidence": "budget-skipped: 35 mutants need at least 2100s of wall clock and the budget is 900s, so the run was skipped and there is no mutation evidence."
     }
   ],
   "runs": {
-    "10172": {
-      "pid": 10172,
-      "heartbeat": "2026-12-25T14:10:01.728015+00:00",
-      "task_id": "round-53",
-      "round": 53
+    "12052": {
+      "pid": 12052,
+      "heartbeat": "2026-12-26T11:22:10.010748+00:00",
+      "task_id": "round-57",
+      "round": 57
     }
   },
   "scout": {
@@ -971,6 +1089,12 @@
         "verdict": "KEEP",
         "note": "",
         "at": "2026-12-25T14:14:00.459419+00:00"
+      },
+      {
+        "round": 57,
+        "verdict": "KEEP",
+        "note": "",
+        "at": "2026-12-26T13:19:21.431405+00:00"
       }
     ],
     "last_digest_warning": null
