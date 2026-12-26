@@ -72,6 +72,10 @@ def t_dry_run():
                     break
         except SystemExit:
             pass
+    # If LM Studio is not present (e.g. in CI), skip the subprocess call
+    # since the installer requires LM Studio even in --dry-run mode
+    if not lms:
+        return "skipped: LM Studio not present (CI environment)"
     cmd = [sys.executable, str(SCRIPT), "--family", "2", "--dry-run"]
     if key:
         cmd += ["--model-key", key]
