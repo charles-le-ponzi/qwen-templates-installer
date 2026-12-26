@@ -4533,6 +4533,180 @@ def t_doctor():
             "hub, HF_TOKEN removed, all seams restored)")
 
 
+# 48. Feature: atomic config writes with backup-then-restore (round 57).
+#     Every config write (attach, detach, registry rewrite) goes through
+#     write_config_atomic(): temp file in the SAME directory -> write +
+#     flush + fsync -> os.replace (atomic overwrite on Windows AND POSIX;
+#     os.rename would raise FileExistsError on Windows). Before a risky
+#     write the current file is snapshotted to <path>.bak; if the write
+#     fails, the temp file is removed and the .bak is restored, so the
+#     config on disk is NEVER partial or corrupted. This check proves it
+#     hermetically in a temp dir: (a) a crash at the commit point (os.replace
+#     raises) leaves the config byte-identical to the pre-write state, the
+#     .bak intact, and no stray .tmp files; (b) a crash before the commit
+#     (fsync raises) also leaves the old config intact; (c) the .bak is not
+#     re-rotated during a restore; (d) attach_template/detach_template keep
+#     their exact behavior through the atomic path (LF template, idempotent,
+#     unrelated fields kept, byte-identical output); (e) the registry rewrite
+#     is atomic too. All seams (os.replace, os.fsync, CAPLIFT_REGISTRY) are
+#     restored; no network, no writes outside the temp dir.
+def t_atomic_config():
+    sys.path.insert(0, str(ROOT))
+    import caplift_setup as cs
+    fn = getattr(cs, "write_config_atomic", None)
+    if fn is None:
+        raise AssertionError("write_config_atomic() not implemented")
+    real_replace, real_fsync = os.replace, os.fsync
+    real_registry = cs.CAPLIFT_REGISTRY
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        # --- (a) basic write + .bak snapshot on rewrite, no stray temps
+        p = root / "cfg" / "local" / "m.json"
+        fn(p, '{"a": 1}')
+        assert p.read_text(encoding="utf-8") == '{"a": 1}'
+        assert not Path(str(p) + ".bak").exists(), \
+            "first write (no prior file) must not create a .bak"
+        fn(p, '{"a": 2}')
+        assert p.read_text(encoding="utf-8") == '{"a": 2}'
+        assert Path(str(p) + ".bak").read_text(encoding="utf-8") == '{"a": 1}', \
+            ".bak must snapshot the pre-write config"
+        assert list((root / "cfg" / "local").glob("*.tmp")) == [], \
+            "stray .tmp files left behind"
+        # --- (b) crash AT the commit point: os.replace raises -> old config
+        #     byte-identical, .bak kept, temp cleaned, error propagates
+        before = p.read_bytes()
+        def boom_replace(src, dst):
+            raise PermissionError("[WinError 5] Access is denied (simulated)")
+        cs.os.replace = boom_replace
+        try:
+            try:
+                fn(p, '{"a": 3}')
+                raise AssertionError("failed write must raise, not return")
+            except PermissionError:
+                pass
+        finally:
+            cs.os.replace = real_replace
+        assert p.read_bytes() == before, \
+            f"config corrupted by failed write: {p.read_bytes()!r}"
+        assert Path(str(p) + ".bak").read_bytes() == before, \
+            ".bak must stay as the last-known-good snapshot"
+        assert list((root / "cfg" / "local").glob("*.tmp")) == [], \
+            "failed write left a stray .tmp file"
+        # --- (c) crash BEFORE the commit: fsync raises -> old config intact
+        before = p.read_bytes()
+        def boom_fsync(fd):
+            raise OSError("[Errno 5] Input/output error (simulated)")
+        cs.os.fsync = boom_fsync
+        try:
+            try:
+                fn(p, '{"a": 4}')
+                raise AssertionError("failed write must raise, not return")
+            except OSError:
+                pass
+        finally:
+            cs.os.fsync = real_fsync
+        assert p.read_bytes() == before, \
+            f"config corrupted by pre-commit crash: {p.read_bytes()!r}"
+        assert list((root / "cfg" / "local").glob("*.tmp")) == [], \
+            "pre-commit crash left a stray .tmp file"
+        # --- (d) backup=False skips the snapshot entirely
+        p_nb = root / "nobak.json"
+        fn(p_nb, '{"x": 1}', backup=False)
+        fn(p_nb, '{"x": 2}', backup=False)
+        assert p_nb.read_text(encoding="utf-8") == '{"x": 2}'
+        assert not Path(str(p_nb) + ".bak").exists(), \
+            "backup=False must not create a .bak"
+        # --- (e) attach_template through the atomic path: behavior unchanged
+        jinja = root / "tpl.jinja"
+        jinja.write_text("{#- t -#}\r\nhello\r\n", encoding="utf-8")  # CRLF source
+        out = cs.attach_template(root / "cfg", "local/swiftfly-qwen4-35b-a3b", jinja)
+        cp = Path(out)
+        data = json.loads(cp.read_text(encoding="utf-8"))
+        pt = [f for f in data.get("load", {}).get("fields", [])
+              if f.get("key") == "llm.load.promptTemplate"]
+        assert len(pt) == 1, f"expected 1 promptTemplate field, got {len(pt)}"
+        tpl = pt[0]["value"]["jinjaPromptTemplate"]["template"]
+        assert "\r\n" not in tpl and "hello" in tpl, \
+            "template must be stored with LF newlines"
+        # second attach: idempotent, .bak holds the first attached config
+        first_bytes = cp.read_bytes()
+        cs.attach_template(root / "cfg", "local/swiftfly-qwen4-35b-a3b", jinja)
+        data2 = json.loads(cp.read_text(encoding="utf-8"))
+        pt2 = [f for f in data2.get("load", {}).get("fields", [])
+               if f.get("key") == "llm.load.promptTemplate"]
+        assert len(pt2) == 1, f"second attach duplicated the field: {len(pt2)}"
+        assert Path(str(cp) + ".bak").read_bytes() == first_bytes, \
+            ".bak must hold the pre-rewrite config"
+        # crash mid re-attach: config stays byte-identical, still verifies
+        cs.os.replace = boom_replace
+        try:
+            try:
+                cs.attach_template(root / "cfg", "local/swiftfly-qwen4-35b-a3b", jinja)
+            except PermissionError:
+                pass
+        finally:
+            cs.os.replace = real_replace
+        assert cp.read_bytes() == first_bytes, \
+            "failed re-attach corrupted the config"
+        ok, detail = cs.verify_attachment(cp, jinja)
+        assert ok, f"config no longer verifies after failed re-attach: {detail}"
+        # unrelated fields survive the atomic rewrite
+        data = json.loads(cp.read_text(encoding="utf-8"))
+        data["load"]["fields"].append({"key": "llm.load.sentinel", "value": 1})
+        cp.write_text(json.dumps(data), encoding="utf-8")
+        cs.attach_template(root / "cfg", "local/swiftfly-qwen4-35b-a3b", jinja)
+        keys = [f.get("key") for f in
+                json.loads(cp.read_text(encoding="utf-8"))["load"]["fields"]]
+        assert "llm.load.sentinel" in keys, f"atomic attach dropped fields: {keys}"
+        # detach through the atomic path: field removed, others kept
+        assert cs.detach_template(root / "cfg", "local/swiftfly-qwen4-35b-a3b") is True
+        keys = [f.get("key") for f in
+                json.loads(cp.read_text(encoding="utf-8"))["load"]["fields"]]
+        assert "llm.load.promptTemplate" not in keys and "llm.load.sentinel" in keys, keys
+        # --- (f) byte-compatibility: atomic output == legacy write_text bytes
+        legacy = json.dumps({"preset": "", "operation": {"fields": []},
+                             "load": {"fields": []}}, indent=2, ensure_ascii=False)
+        p_old = root / "old.json"
+        p_old.write_text(legacy, encoding="utf-8")
+        p_new = root / "new.json"
+        fn(p_new, legacy)
+        assert p_new.read_bytes() == p_old.read_bytes(), \
+            "atomic write is not byte-identical to the legacy write_text path"
+        # --- (g) registry rewrite is atomic too (uninstall path)
+        reg = root / "registry.json"
+        reg.write_text(json.dumps({"wrappedModels": [
+            {"modelKey": "local/gone-1", "wrapperModelId": "local/w-1"}]}),
+            encoding="utf-8")
+        cs.CAPLIFT_REGISTRY = reg
+        try:
+            removed, err = cs._registry_remove(["local/gone-1"])
+            assert removed == 1 and err is None, f"{removed}, {err}"
+            assert json.loads(reg.read_text(encoding="utf-8"))["wrappedModels"] == []
+            assert Path(str(reg) + ".bak").exists(), "registry rewrite made no .bak"
+            # no-match removal: no write attempted, still success
+            removed, err = cs._registry_remove(["local/nope"])
+            assert removed == 0 and err is None, f"{removed}, {err}"
+            # failed registry rewrite: file intact, error reported
+            reg.write_text(json.dumps({"wrappedModels": [
+                {"modelKey": "local/gone-2", "wrapperModelId": "local/w-2"}]}),
+                encoding="utf-8")
+            reg_before = reg.read_bytes()
+            cs.os.replace = boom_replace
+            try:
+                removed, err = cs._registry_remove(["local/gone-2"])
+            finally:
+                cs.os.replace = real_replace
+            assert err and "could not rewrite registry" in err, err
+            assert reg.read_bytes() == reg_before, \
+                "failed registry rewrite corrupted the registry"
+        finally:
+            cs.CAPLIFT_REGISTRY = real_registry
+    return ("atomic writes: temp+fsync+os.replace, .bak snapshot restored on "
+            "crash at commit AND pre-commit (config never partial, temps "
+            "cleaned, .bak not re-rotated); attach/detach/registry all "
+            "atomic; output byte-identical to legacy write_text; seams restored")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -4588,6 +4762,7 @@ def main():
     check("pack-sha256-verify", t_pack_sha256_verify)
     check("dry-run-plan", t_dry_run_plan)
     check("doctor", t_doctor)
+    check("atomic-config-writes", t_atomic_config)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

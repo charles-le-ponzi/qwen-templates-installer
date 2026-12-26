@@ -20,6 +20,7 @@ import re
 import shutil
 import socket
 import ssl
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1309,6 +1310,122 @@ def custom_field_namespace(model_key):
     return result
 
 
+# --- Atomic config writes (round 57) ---------------------------------------
+# Every config write in this installer (LM Studio wrapper configs and the
+# caplift registry) goes through write_config_atomic(): a crash-safe
+# temp-file write plus an atomic os.replace, with an optional .bak snapshot
+# that is restored when the write fails, so a config on disk is never left
+# partial or corrupted.
+#
+# Why these pieces (verified against the CPython docs and real Windows
+# reports of atomic-write failures):
+#   - The temp file lives in the SAME directory as the target: os.replace is
+#     only atomic within one filesystem.
+#   - os.replace, NOT os.rename: on Windows os.rename always raises
+#     FileExistsError when the target exists; os.replace overwrites
+#     atomically (MoveFileExW with MOVEFILE_REPLACE_EXISTING).
+#   - Windows can refuse the rename transiently (PermissionError, WinError
+#     5/32) when another process briefly holds the target open (AV scanner,
+#     indexer, a concurrent reader): retry a few times with a short backoff.
+#   - flush() + os.fsync() before the rename: the new bytes are on disk
+#     before anyone can see them.
+#   - Directory fsync after the rename is best-effort: Windows cannot open
+#     a directory, so it is a no-op there (POSIX durability hardening).
+#   - The temp file gets the target's permission bits BEFORE the rename:
+#     os.replace swaps inodes, so the target's old permissions do not
+#     follow automatically.
+
+_ATOMIC_REPLACE_ATTEMPTS = 5
+_ATOMIC_REPLACE_BACKOFF = 0.02  # seconds; doubles per attempt on Windows
+
+
+def _replace_with_retry(src, dst):
+    """os.replace(src, dst) with a short bounded retry for Windows locks."""
+    for attempt in range(_ATOMIC_REPLACE_ATTEMPTS):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            # WinError 5/32: another handle briefly holds the target open.
+            # Only retried on Windows; elsewhere this is a real error.
+            if os.name != "nt" or attempt == _ATOMIC_REPLACE_ATTEMPTS - 1:
+                raise
+            time.sleep(_ATOMIC_REPLACE_BACKOFF * (2 ** attempt))
+
+
+def _fsync_dir_best_effort(dirpath):
+    """Best-effort directory fsync (POSIX only; Windows cannot open dirs)."""
+    try:
+        fd = os.open(str(dirpath), os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def write_config_atomic(path, text, backup=True):
+    """Write text (UTF-8) to path atomically; never leave it partial.
+
+    backup=True snapshots the current file to <path>.bak (shutil.copy2)
+    BEFORE the risky write. On any failure the temp file is removed and the
+    .bak is copied back over the target, so the config is restored to the
+    last-known-good state. The .bak is NOT re-rotated during a restore (it
+    stays as the last-known-good snapshot). Raises OSError on failure;
+    callers decide how to report.
+    """
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    bak = Path(str(p) + ".bak") if backup else None
+    tmp = None
+    try:
+        if bak is not None and p.exists():
+            shutil.copy2(str(p), str(bak))
+        # mkstemp in the target's directory: same filesystem, so the
+        # rename below is atomic. Prefix keeps stray temps identifiable.
+        fd, tmp = tempfile.mkstemp(dir=str(p.parent),
+                                   prefix=p.name + ".", suffix=".tmp")
+        # newline=None (default): the same byte translation the old
+        # Path.write_text() calls used, so config bytes stay byte-compatible.
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        # Carry the target's permission bits onto the temp file BEFORE the
+        # rename (os.replace swaps inodes). New files get the umask-default
+        # mode a plain open() would have created.
+        try:
+            if p.exists():
+                mode = stat.S_IMODE(os.stat(str(p)).st_mode)
+            else:
+                umask = os.umask(0)
+                os.umask(umask)
+                mode = 0o666 & ~umask
+            os.chmod(tmp, mode)
+        except OSError:
+            pass
+        _replace_with_retry(tmp, str(p))
+        tmp = None  # consumed by the rename; nothing to clean up
+        _fsync_dir_best_effort(p.parent)
+    except BaseException:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        if bak is not None and bak.exists():
+            try:
+                # Restore WITHOUT re-rotating: copy2 keeps the .bak in place
+                # as the last-known-good snapshot.
+                shutil.copy2(str(bak), str(p))
+            except OSError:
+                pass
+        raise
+
+
 def attach_template(cfg_root, model_key, jinja_path):
     """Attach a Jinja chat template to an LM Studio model's config.
 
@@ -1380,8 +1497,10 @@ def attach_template(cfg_root, model_key, jinja_path):
     fields.append(template_field)
     cfg["load"]["fields"] = fields
     
-    # Write back with indent=2 and ensure_ascii=False
-    cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding='utf-8')
+    # Write back with indent=2 and ensure_ascii=False, atomically:
+    # crash-safe temp + os.replace in the same directory, with a .bak
+    # snapshot restored if the write fails (config never left partial).
+    write_config_atomic(cfg_path, json.dumps(cfg, indent=2, ensure_ascii=False))
     
     return str(cfg_path)
 
@@ -1421,7 +1540,7 @@ def detach_template(cfg_root, model_key):
         return False  # field not present: nothing to remove
     cfg["load"]["fields"] = kept
     try:
-        cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding='utf-8')
+        write_config_atomic(cfg_path, json.dumps(cfg, indent=2, ensure_ascii=False))
     except OSError:
         return False
     return True
@@ -1975,8 +2094,8 @@ def _registry_remove(model_keys):
     if removed:
         reg["wrappedModels"] = kept
         try:
-            CAPLIFT_REGISTRY.write_text(
-                json.dumps(reg, indent=2, ensure_ascii=False), encoding="utf-8")
+            write_config_atomic(CAPLIFT_REGISTRY,
+                                json.dumps(reg, indent=2, ensure_ascii=False))
         except OSError as e:
             return 0, f"could not rewrite registry ({e})"
     return removed, None
