@@ -17,6 +17,18 @@ def test_evaluator_runs():
         capture_output=True,
         text=True,
     )
+    if result.returncode != 0:
+        # Print full evaluator output so we can see which checks failed
+        print("\n" + "="*60)
+        print("EVALUATOR STDOUT:")
+        print("="*60)
+        print(result.stdout)
+        if result.stderr:
+            print("\n" + "="*60)
+            print("EVALUATOR STDERR:")
+            print("="*60)
+            print(result.stderr)
+        print("="*60)
     assert result.returncode == 0, f"Evaluator failed: {result.stderr}"
     assert "SCORE: 100" in result.stdout, f"Score not 100: {result.stdout}"
 
