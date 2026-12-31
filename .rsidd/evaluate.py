@@ -4707,6 +4707,268 @@ def t_atomic_config():
             "atomic; output byte-identical to legacy write_text; seams restored")
 
 
+# 49. Feature: --update apply mode (round 60). --update runs the SAME pack
+#     revision check --check-updates does, then for every installed family
+#     whose verdict is 'update-available' it re-downloads the changed pack
+#     files (ensure_packs update=True, SHA256-verified fail-closed), re-
+#     downloads the jinja template, and re-verifies/re-attaches the family's
+#     tracked wrappers (fix_one_wrapper: the --verify --fix repair path), then
+#     verifies. Up-to-date families are NEVER touched; families whose check
+#     could not complete (offline/unknown) are left untouched and reported; a
+#     failure in one family never corrupts another (per-family isolation).
+#     --update --dry-run prints the full plan (every pack re-download URL, the
+#     jinja cache write, each wrapper's registry-resolved attach target, the
+#     verify step) through the SAME resolvers the real run uses and writes
+#     nothing. Hermetic: temp-dir hub + registry + configs, fake http_get
+#     (zero real network), fake caplift listings, HF_TOKEN removed, all seams
+#     restored in finally. The sandbox is byte-identical after a dry run.
+def t_update_mode():
+    import io as _io
+    import urllib.error
+    sys.path.insert(0, str(ROOT))
+    import caplift_setup as cs
+    for name in ("run_update", "_update_pass", "_update_resolve_family",
+                 "_update_apply_family", "_print_update_plan",
+                 "_update_family_wrappers"):
+        if getattr(cs, name, None) is None:
+            raise AssertionError(f"{name} not implemented")
+
+    KEYS = {"ok", "mode", "data", "error"}  # the one stable envelope shape
+
+    def parse(out):
+        doc = json.loads(out)
+        assert set(doc) == KEYS, f"envelope keys {set(doc)} != {KEYS}"
+        assert isinstance(doc["ok"], bool)
+        assert isinstance(doc["mode"], str) and doc["mode"]
+        assert doc["error"] is None or (isinstance(doc["error"], dict)
+                                        and "message" in doc["error"])
+        assert "\x1b" not in out, "ANSI codes in JSON stdout"
+        assert out.count("\n") == 1, "stdout must be one line"
+        return doc
+
+    NEW_JINJA = "{#- t -#}\nNEW 测试 v2\n"
+    OLD_JINJA = "{#- t -#}\nold template\n"
+    fam1, fam2 = cs.FAMILIES["1"], cs.FAMILIES["2"]
+
+    # Upstream content served by the fake network (per-family revisions so
+    # the version verdicts are deterministic: fam1 up-to-date, fam2 update).
+    UPSTREAM_REV = {"1": 2, "2": 2}
+
+    def upstream_files():
+        files = {}
+        for fk, fam in cs.FAMILIES.items():
+            base = ("https://huggingface.co/%s/resolve/main"
+                    % fam["hf_repo"])
+            for name in cs.PACK_FILES:
+                if name == "manifest.json":
+                    body = json.dumps({"type": "hub",
+                                       "revision": UPSTREAM_REV[fk]})
+                elif name == "model.yaml":
+                    body = "model: fake v2\n"
+                else:
+                    body = "x\n"
+                files["%s/lm-studio/%s/%s" % (base, fam["pack_subdir"],
+                                              name)] = body.encode("utf-8")
+            files["%s/chat_template.jinja" % base] = NEW_JINJA.encode("utf-8")
+        return files
+
+    FILES = upstream_files()
+    saved_token = os.environ.pop("HF_TOKEN", None)
+    state = {"offline": False, "fail_family": None}
+    calls = []
+
+    def fake_http_get(url, token=None, as_bytes=True):
+        calls.append(url)
+        if state["offline"]:
+            raise urllib.error.URLError("simulated offline")
+        for fk, fam in cs.FAMILIES.items():
+            if state["fail_family"] == fk and fam["hf_repo"] in url \
+                    and not url.endswith("manifest.json"):
+                raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        if url not in FILES:
+            raise AssertionError("unexpected fetch: " + url)
+        data = FILES[url]
+        return data if as_bytes else data.decode("utf-8")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        hub = root / "hub" / "models"
+        caplift_dir = root / "caplift"
+        cfg_root = root / "cfg"
+        hub.mkdir(parents=True)
+        caplift_dir.mkdir()
+        cfg_root.mkdir()
+        reg_path = hub / ".lmstudio-caplift.json"
+        pd1 = hub / "ponzles" / fam1["pack_subdir"]
+        pd2 = hub / "ponzles" / fam2["pack_subdir"]
+
+        def write_pack(d, revision):
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "manifest.json").write_text(
+                json.dumps({"type": "hub", "revision": revision}),
+                encoding="utf-8")
+            (d / "model.yaml").write_text("model: fake v1\n",
+                                          encoding="utf-8")
+            (d / "README.md").write_text("old\n", encoding="utf-8")
+            (d / "thumbnail.png").write_bytes(b"\x89PNG-old")
+
+        def snap():
+            return {str(p.relative_to(root)): p.read_bytes()
+                    for p in sorted(root.rglob("*")) if p.is_file()}
+
+        def cfg_template(wrapper_key):
+            p = cfg_root / "local" / (wrapper_key.split("/", 1)[1] + ".json")
+            data = json.loads(p.read_text(encoding="utf-8"))
+            for f in data["load"]["fields"]:
+                if f.get("key") == "llm.load.promptTemplate":
+                    return f["value"]["jinjaPromptTemplate"]["template"]
+            return None
+
+        # --- sandbox: fam1 up-to-date (local rev 2 == upstream 2), fam2
+        #     update-available (local rev 1 -> upstream 2). One wrapper per
+        #     family, both attached with the OLD jinja.
+        write_pack(pd1, 2)
+        write_pack(pd2, 1)
+        reg_path.write_text(json.dumps({"wrappedModels": [
+            {"modelKey": "local/q35-base", "wrapperModelId": "local/wrap-35",
+             "targetDir": "", "baseModelId": fam1["hub"]},
+            {"modelKey": "local/q4-base", "wrapperModelId": "local/wrap-4",
+             "targetDir": "", "baseModelId": fam2["hub"]}]}),
+            encoding="utf-8")
+        for fk, fam, wk in (("1", fam1, "local/wrap-35"),
+                            ("2", fam2, "local/wrap-4")):
+            j = caplift_dir / ("chat_template-%s.jinja" % fam["pack_subdir"])
+            j.write_text(OLD_JINJA, encoding="utf-8")
+            cs.attach_template(cfg_root, wk, j)
+
+        real = (cs.HUB_MODELS, cs.CAPLIFT_REGISTRY, cs.CFG_ROOT,
+                cs.CAPLIFT_DIR, cs.http_get)
+        cs.HUB_MODELS = hub
+        cs.CAPLIFT_REGISTRY = reg_path
+        cs.CFG_ROOT = cfg_root
+        cs.CAPLIFT_DIR = caplift_dir
+        cs.http_get = fake_http_get
+
+        def run_update(**kw):
+            out, err = _io.StringIO(), _io.StringIO()
+            with contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(err):
+                rc = cs.run_update(**kw)
+            return rc, out.getvalue(), err.getvalue()
+
+        try:
+            # --- (a) dry-run: full plan, ZERO writes, no pack/jinja
+            #     downloads (only the manifest fetches the check needs).
+            before = snap()
+            calls.clear()
+            rc, out, err = run_update(dry_run=True)
+            assert rc == 0, f"dry-run rc {rc}: {out[-500:]}"
+            assert snap() == before, "dry-run wrote files (must be read-only)"
+            # Only manifest fetches (the check the plan decides from); no
+            # pack-file or jinja downloads in a dry run.
+            dl = [u for u in calls
+                  if not u.endswith("manifest.json")]
+            assert dl == [], f"dry-run downloaded beyond the check: {dl}"
+            assert "[update] plan - qwen4-35b-a3b" in out, out[-500:]
+            assert "update-available" in out and "up-to-date" in out, \
+                out[-500:]
+            # Every pack re-download file + exact URL named for the update
+            # family (same resolver ensure_packs uses with update=True).
+            for f in cs.PACK_FILES:
+                assert f in out, f"plan missing pack file {f}: {out[-500:]}"
+                assert cs._pack_url(fam2, f) in out, \
+                    f"plan missing download URL for {f}: {out[-500:]}"
+            assert str(cs._pack_dir(fam2)) in out, out[-500:]
+            # The attach target is named by its registry-resolved config path.
+            assert str(cfg_root / "local" / "wrap-4.json") in out, \
+                f"plan missing attach target: {out[-500:]}"
+            assert "local/wrap-4" in out, out[-500:]
+            # The verify step is named.
+            assert "verify" in out.lower(), out[-500:]
+            # The up-to-date family is stated as left untouched.
+            assert "qwen3.8-27b" in out and "untouched" in out, out[-500:]
+
+            # --- (b) real apply: fam2 re-downloaded + re-attached +
+            #     verified; fam1 (up-to-date) byte-identical; rc 0.
+            calls.clear()
+            rc, out, err = run_update()
+            assert rc == 0, f"apply rc {rc}: {out[-600:]}"
+            # fam2 pack replaced with the upstream bytes.
+            assert json.loads((pd2 / "manifest.json").read_text("utf-8")) \
+                ["revision"] == 2, "fam2 manifest not re-downloaded"
+            assert (pd2 / "model.yaml").read_text("utf-8") == "model: fake v2\n"
+            # fam1 untouched (up-to-date): pack + wrapper config unchanged.
+            assert json.loads((pd1 / "manifest.json").read_text("utf-8")) \
+                ["revision"] == 2
+            assert (pd1 / "model.yaml").read_text("utf-8") == "model: fake v1\n"
+            # fam2 wrapper re-attached with the FRESH jinja and verifies.
+            assert cfg_template("local/wrap-4") == NEW_JINJA, \
+                "fam2 wrapper not re-attached with the fresh jinja"
+            j2 = caplift_dir / ("chat_template-%s.jinja" % fam2["pack_subdir"])
+            assert j2.read_text("utf-8") == NEW_JINJA, "jinja cache not refreshed"
+            # fam1 wrapper keeps the OLD template (never touched).
+            assert cfg_template("local/wrap-35") == OLD_JINJA, \
+                "up-to-date family's wrapper was modified"
+            assert "1 updated, 1 up-to-date, 0 failed" in out, out[-400:]
+            # The real run DID download the fam2 pack files + jinja.
+            assert any(u.endswith("model.yaml") and fam2["hf_repo"] in u
+                       for u in calls), f"no pack re-download in apply: {calls}"
+
+            # --- (c) --json envelope: mode 'update', counts match.
+            rc, out, err = run_update(json_mode=True)
+            doc = parse(out)
+            assert rc == 0 and doc["ok"] is True and doc["mode"] == "update"
+            assert doc["error"] is None
+            assert doc["data"]["counts"]["up_to_date"] == 2, \
+                doc["data"]["counts"]
+            assert doc["data"]["counts"]["updated"] == 0
+            assert len(doc["data"]["families"]) == 2
+            assert "[update]" not in out and "[update]" in err
+
+            # --- (d) offline: check could not complete -> untouched, rc 1.
+            state["offline"] = True
+            before_off = snap()
+            rc, out, err = run_update()
+            assert rc == 1, f"offline rc {rc}: {out[-400:]}"
+            assert snap() == before_off, "offline run wrote files"
+            assert "left untouched" in out and "WARNING" in out, out[-400:]
+            state["offline"] = False
+
+            # --- (e) failure isolation: fam2 pack download 404s (manifest
+            #     fetch succeeds -> verdict update-available), the family is
+            #     reported FAILED (rc 1) and fam1 stays untouched.
+            state["fail_family"] = "2"
+            write_pack(pd2, 1)  # reset fam2 to rev 1 so it is update-able
+            rc, out, err = run_update(family="2")
+            assert rc == 1, f"isolation rc {rc}: {out[-400:]}"
+            assert "FAILED to update" in out, out[-400:]
+            # fam1 (out of scope) untouched.
+            assert json.loads((pd1 / "manifest.json").read_text("utf-8")) \
+                ["revision"] == 2
+            state["fail_family"] = None
+        finally:
+            (cs.HUB_MODELS, cs.CAPLIFT_REGISTRY, cs.CFG_ROOT,
+             cs.CAPLIFT_DIR, cs.http_get) = real
+            if saved_token is not None:
+                os.environ["HF_TOKEN"] = saved_token
+    # --- CLI surface: --update documented in --help.
+    r = subprocess.run([sys.executable, str(SCRIPT), "--help"],
+                       capture_output=True, text=True, timeout=60,
+                       encoding="utf-8", errors="replace")
+    assert r.returncode == 0 and "--update" in r.stdout, r.stdout[-200:]
+    return ("--update apply mode: update-available family re-downloaded "
+            "(pack bytes replaced, jinja cache refreshed) + re-attached with "
+            "the fresh template + verified; up-to-date family byte-identical "
+            "(pack AND wrapper config untouched); dry-run plan names every "
+            "pack re-download URL, the attach target and the verify step with "
+            "ZERO writes and no download beyond the check's manifest fetch; "
+            "--json envelope {ok,mode,data,error} with matching counts; "
+            "offline -> untouched + rc 1; per-family failure isolation (404 "
+            "-> FAILED, other family untouched, rc 1); --update in --help; "
+            "hermetic (fake http_get, temp-dir hub, HF_TOKEN removed, all "
+            "seams restored)")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -4763,6 +5025,7 @@ def main():
     check("dry-run-plan", t_dry_run_plan)
     check("doctor", t_doctor)
     check("atomic-config-writes", t_atomic_config)
+    check("update-mode", t_update_mode)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

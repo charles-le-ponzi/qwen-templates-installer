@@ -891,6 +891,416 @@ def _check_updates_pass(env_file, payload):
     return 1 if (n_update or n_fail or n_inst_update) else 0
 
 
+def _update_resolve_family(fam_key, fam, token):
+    """Resolve one family for --update: verdict + the data the apply needs.
+
+    The SAME resolution path --check-updates uses: installed-pack probe,
+    local manifest read, upstream manifest fetch, compare_pack_versions().
+    Returns a dict:
+        verdict   - 'update-available' | 'up-to-date' | 'unknown'
+        detail    - human-readable reason (verdict source)
+        local_rev / upstream_rev - revision ints or None
+        reason    - why a non-update verdict is not an update
+    Never raises: a fetch failure degrades to verdict 'unknown' with the
+    error in detail (the caller leaves the family untouched).
+    """
+    label = fam["pack_subdir"]
+    pack_dir = _pack_dir(fam)
+    if not any((pack_dir / f).exists() for f in PACK_FILES):
+        return {"verdict": "not-installed", "detail": "not installed locally",
+                "local_rev": None, "upstream_rev": None}
+    local, manifest_ok = _read_local_pack(pack_dir)
+    if not manifest_ok:
+        return {"verdict": "update-available",
+                "detail": "local manifest.json is missing or corrupt",
+                "local_rev": local.get("revision"), "upstream_rev": None}
+    upstream, raw, err = _fetch_upstream_manifest(fam, token=token)
+    if upstream is None:
+        return {"verdict": "unknown", "detail": err,
+                "local_rev": local.get("revision"), "upstream_rev": None}
+    up = {"revision": upstream.get("revision"),
+          "manifest_sha": hashlib.sha256(raw).hexdigest(),
+          "model_sha": None}
+    verdict, detail = compare_pack_versions(local, up)
+    return {"verdict": verdict, "detail": detail,
+            "local_rev": local.get("revision"),
+            "upstream_rev": up.get("revision")}
+
+
+def _update_family_wrappers(fam_key, fam):
+    """Caplift registry entries belonging to a family (update scope).
+
+    Reads the registry directly (same file lookup_wrapper_key uses): an
+    entry is in the family's update scope when its baseModelId is the
+    family hub or its wrapper/name matches the family. Returns [] when
+    the registry is missing/unreadable (nothing tracked to re-attach).
+    """
+    try:
+        reg = json.loads(CAPLIFT_REGISTRY.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    if not isinstance(reg, dict):
+        return []
+    out = []
+    for w in reg.get("wrappedModels", []):
+        if not isinstance(w, dict):
+            continue
+        probe = {"displayName": w.get("wrapperModelId", ""),
+                 "path": w.get("targetDir", ""),
+                 "publisher": w.get("baseModelId", "")}
+        if probe["publisher"] == fam["hub"] or matches_family(probe, fam):
+            out.append(w)
+    return out
+
+
+def _print_update_plan(fam_key, fam, info):
+    """Print the exact plan --update would apply for one family. Read-only.
+
+    Every fact comes from the same resolvers the real run uses
+    (_missing_pack_files with update=True for the pack re-downloads,
+    _pack_url/_pack_dir for the URLs, lookup_wrapper_key +
+    _config_path_for for the attach targets), so the preview cannot
+    drift from the execution. This function prints only: no downloads,
+    no writes, no subprocess calls. Every line carries the '[update]'
+    marker so tooling can tell update lines from other modes' lines.
+    """
+    label = fam["pack_subdir"]
+    print(f"[update] plan - {label} (family {fam_key}): "
+          f"{info['verdict']} ({info['detail']})")
+    if info["verdict"] != "update-available":
+        if info["verdict"] == "not-installed":
+            print(f"[update]        {label}: not installed locally; "
+                  "nothing to update")
+        elif info["verdict"] == "up-to-date":
+            print(f"[update]        {label}: up-to-date; left untouched")
+        else:
+            print(f"[update]        {label}: check could not complete "
+                  f"({info['detail']}); left untouched")
+        return
+    step = 0
+    # 1. Pack re-downloads: the same missing-file rule ensure_packs()
+    #    applies with update=True (every pack file is replaced).
+    step += 1
+    dst = _pack_dir(fam)
+    missing = _missing_pack_files(fam, True)
+    print(f"[update]        {step}. re-download {len(missing)} pack "
+          f"file(s) into {dst} (update=True replaces existing files):")
+    for f in missing:
+        print(f"[update]           {f}  <-  {_pack_url(fam, f)}")
+    # 2. Jinja re-download + cache write (same URL/path as the run).
+    step += 1
+    jurl = f"https://huggingface.co/{fam['hf_repo']}/resolve/main/chat_template.jinja"
+    jdst = CAPLIFT_DIR / f"chat_template-{fam['pack_subdir']}.jinja"
+    print(f"[update]        {step}. re-download the jinja template and "
+          f"write {jdst}  <-  {jurl}")
+    # 3. Re-wrap + re-attach + verify: the wrappers in this family's
+    #    update scope, each named by its registry-resolved config path.
+    step += 1
+    entries = _update_family_wrappers(fam_key, fam)
+    if not entries:
+        print(f"[update]        {step}. no wrappers tracked for this "
+              "family in the caplift registry; nothing to re-attach")
+    else:
+        print(f"[update]        {step}. re-verify and re-attach "
+              f"{len(entries)} wrapper(s) (re-wrap via the install "
+              "pipeline if a wrapper is broken):")
+        for w in entries:
+            mk = w.get("modelKey", "?")
+            wk = w.get("wrapperModelId", "")
+            if wk:
+                cfg = _config_path_for(CFG_ROOT, wk)
+                print(f"[update]           {mk} (wrapper {wk}): verify, "
+                      f"re-attach if needed -> {cfg}")
+            else:
+                print(f"[update]           {mk}: registry entry has no "
+                      "wrapperModelId; reported, not repaired")
+    print(f"[update]        {step + 1}. verify the family's wrappers "
+          "after re-attach (read-back against the fresh jinja)")
+    print("[update] end of plan - nothing was downloaded or written "
+          "(dry-run).")
+
+
+def run_update(env_file=None, dry_run=False, family=None, json_mode=False):
+    """--update: APPLY mode - apply what --check-updates reports.
+
+    Runs the same pack revision check --check-updates does (same
+    resolution: _update_resolve_family -> compare_pack_versions), then
+    for every family with verdict 'update-available':
+      1. ensure_packs(fam, token, update=True) re-downloads the pack
+         files (existing files are replaced; the manifest's SHA256
+         table is verified fail-closed as in every download path);
+      2. the family's jinja template is re-downloaded into the cache;
+      3. the family's tracked wrappers are re-verified and re-attached
+         with the fresh template (fix_one_wrapper: the same repair the
+         --verify --fix path uses), then re-verified.
+    Families that are up-to-date are never touched. Families whose
+    check could not complete (offline/unknown) are left untouched and
+    reported. A failure in one family never corrupts another: each
+    family's apply is isolated (SystemExit from a download becomes a
+    reported failure, the next family still runs).
+
+    `family` optionally pins the scope to one family key ('1'/'2');
+    None checks and updates every installed family.
+
+    dry_run=True prints the full plan through the same resolvers the
+    real run uses and writes nothing (zero network beyond the manifest
+    fetches the check itself needs; offline degrades gracefully like
+    --check-updates).
+
+    Returns 0 when every installed family is up-to-date or was updated
+    successfully, 1 when an update could not be applied or a check
+    could not complete.
+
+    json_mode=True prints exactly one JSON document on stdout (every
+    other line goes to stderr) and keeps the same return code. The
+    envelope shape is documented at json_emit(). Default False keeps
+    the text output.
+    """
+    for _s in (sys.stdout, sys.stderr):
+        try:
+            _s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    real_stdout = sys.stdout
+    if json_mode:
+        sys.stdout = sys.stderr  # JSON mode: every prose line goes to stderr
+    payload = {"families": [], "error": None}
+    try:
+        rc = _update_pass(env_file, dry_run, family, payload)
+    except SystemExit as e:  # only reachable in JSON mode (env-file errors)
+        if not json_mode:
+            raise
+        payload["error"] = {"message": e.code if isinstance(e.code, str)
+                            else "update could not start"}
+        rc = 1
+    finally:
+        sys.stdout = real_stdout
+    if json_mode:
+        fams = payload["families"]
+        counts = {"updated": sum(1 for f in fams if f["verdict"] == "updated"),
+                  "up_to_date": sum(1 for f in fams
+                                    if f["verdict"] == "up-to-date"),
+                  "failed": sum(1 for f in fams
+                                if f["verdict"] in ("failed", "unknown"))}
+        data = {"families": fams, "counts": counts, "dry_run": bool(dry_run)}
+        json_emit("update", rc == 0, data, payload["error"])
+    return rc
+
+
+def _update_pass(env_file, dry_run, family, payload):
+    """The --update pass itself. Returns the exit code (0 or 1).
+
+    `payload` (a dict) collects the --json data: payload["families"]
+    gets one record per installed family (verdict/detail/per-family
+    apply outcome) and payload["error"] a message when the run cannot
+    start. Text mode never reads payload, so its output is unchanged.
+
+    Exit code: 1 when an update could not be applied or a family check
+    could not complete; 0 when every installed family is up-to-date or
+    was updated successfully. A dry run returns 0 unless the plan
+    itself could not be resolved (env-file error).
+    """
+    if family is not None and family not in FAMILIES:
+        print(f"ERROR: unknown family {family!r}; valid: "
+              f"{', '.join(FAMILIES)}")
+        return 1
+    token = None
+    if env_file or os.environ.get("HF_TOKEN"):
+        import argparse as _ap
+        token = load_token(_ap.Namespace(env_file=env_file))
+    print("=" * 60)
+    print(" pack update - apply reported pack updates"
+          + (" (dry-run: plan only)" if dry_run else ""))
+    print("=" * 60)
+    fams = payload["families"]
+    n_updated = n_uptodate = n_failed = 0
+    jinja_cache = {}
+    fam_keys = [family] if family else sorted(FAMILIES)
+    for fam_key in fam_keys:
+        fam = FAMILIES[fam_key]
+        label = fam["pack_subdir"]
+        info = _update_resolve_family(fam_key, fam, token)
+        rec = {"family_key": fam_key, "family": label,
+               "verdict": info["verdict"], "detail": info["detail"],
+               "local_revision": info["local_rev"],
+               "upstream_revision": info["upstream_rev"]}
+        fams.append(rec)
+        if dry_run:
+            # Plan-resolution mode: print the plan for EVERY in-scope
+            # family (including not-installed and unknown ones) and
+            # write nothing.
+            _print_update_plan(fam_key, fam, info)
+            continue
+        if info["verdict"] == "not-installed":
+            print(f"[update] {label}: not installed locally - skipping")
+            continue
+        if info["verdict"] == "up-to-date":
+            n_uptodate += 1
+            rec["verdict"] = "up-to-date"
+            print(f"[update] {label}: up-to-date ({info['detail']}) - "
+                  "left untouched")
+            continue
+        if info["verdict"] == "unknown":
+            # Check could not complete (offline/unknown): leave untouched,
+            # report, and count as a failure (same contract as
+            # --check-updates: a check that could not run is not a pass).
+            n_failed += 1
+            rec["verdict"] = "unknown"
+            print(f"[update] {label}: WARNING check could not complete - "
+                  f"{info['detail']}")
+            print(f"[update]        {label} left untouched; re-run when "
+                  "the network is back")
+            continue
+        # --- verdict update-available: apply it, isolated per family ---
+        print(f"[update] {label}: UPDATE AVAILABLE ({info['detail']}) - "
+              "applying")
+        try:
+            _update_apply_family(fam_key, fam, token, jinja_cache)
+        except SystemExit as e:
+            # ensure_packs() and the download paths raise SystemExit with
+            # guidance on failure; one family's failure must not abort
+            # the others (failure isolation like run_batch).
+            n_failed += 1
+            rec["verdict"] = "failed"
+            rec["error"] = str(e)
+            print(f"[update] {label}: FAILED to update - {e}")
+            continue
+        except Exception as e:  # noqa: BLE001 - isolation: never crash
+            n_failed += 1
+            rec["verdict"] = "failed"
+            rec["error"] = str(e)
+            print(f"[update] {label}: FAILED to update ({e})")
+            continue
+        n_updated += 1
+        rec["verdict"] = "updated"
+        print(f"[update] {label}: updated OK")
+    print("\n" + "=" * 60)
+    if not fams:
+        print("[update] no family packs installed locally - nothing to "
+              "update.")
+        print("[update] run the installer first: python caplift_setup.py")
+        print("=" * 60)
+        return 0
+    print(f"[update] summary: {n_updated} updated, {n_uptodate} "
+          f"up-to-date, {n_failed} failed")
+    if dry_run:
+        print("[update] dry-run: nothing was downloaded or written; "
+              "re-run without --dry-run to apply")
+    print("=" * 60)
+    return 1 if n_failed else 0
+
+
+def _update_restore_pack(fam, saved):
+    """Put a family's pack dir back to its pre-update state (best effort).
+
+    `saved` maps each pack file to its pre-update bytes, False when the
+    file did not exist before the update (a failed update that created
+    it: remove it again), None when it existed but was unreadable (leave
+    whatever is there now). Never raises: a restore failure prints a
+    WARNING; the original download error still wins.
+    """
+    dst = _pack_dir(fam)
+    for f, data in saved.items():
+        p = dst / f
+        try:
+            if data is None:
+                continue
+            if data is False:
+                if p.exists():
+                    p.unlink()
+            else:
+                p.write_bytes(data)
+        except OSError as e:
+            print(f"[update] WARNING: could not restore {f} ({e}); the "
+                  "family may be left in a mixed state - re-run with "
+                  "--update-packs once the network is back")
+
+
+def _update_apply_family(fam_key, fam, token, jinja_cache):
+    """Apply one family's update. Raises SystemExit on download failure.
+
+    Steps (all reuse the existing machinery):
+      1. ensure_packs(fam, token, update=True): re-download every pack
+         file, replacing the existing ones; the manifest checksum table
+         is verified fail-closed inside ensure_packs. The existing pack
+         files are snapshotted first and restored byte-for-byte if the
+         re-download fails partway: ensure_packs writes each file as it
+         lands, so a failure after manifest.json landed would otherwise
+         leave a NEW manifest over OLD pack files - and every later
+         revision check would call that family up-to-date (revision
+         match) while its files stay stale.
+      2. Re-download the family's jinja template into the caplift cache
+         (the same file the verify/fix paths compare against).
+      3. Re-verify + re-attach the family's tracked wrappers with the
+         fresh template (fix_one_wrapper: idempotent attach + read-back
+         verify). Wrappers that verify clean are left byte-identical;
+         broken ones are repaired.
+    A wrapper that cannot be repaired is a loud WARNING, not a crash:
+    the family still counts as updated (the pack landed), mirroring how
+    the install pipeline treats a failed attach.
+    """
+    label = fam["pack_subdir"]
+    # 1. Pack re-download (update=True replaces existing files), with the
+    #    old files snapshotted so a partway failure restores them instead
+    #    of leaving a new manifest over stale pack files (see docstring).
+    dst = _pack_dir(fam)
+    saved = {}
+    for f in PACK_FILES:
+        p = dst / f
+        if not p.exists():
+            saved[f] = False  # did not exist: restore removes it again
+            continue
+        try:
+            saved[f] = p.read_bytes()
+        except OSError:
+            saved[f] = None  # unreadable: leave whatever lands
+    try:
+        ensure_packs(fam, token, update=True)
+    except BaseException:
+        _update_restore_pack(fam, saved)
+        raise
+    # 2. Jinja re-download into the cache (same path the fix path uses).
+    text, err = _jinja_cache_get(jinja_cache, fam_key, token)
+    if text is None:
+        print(f"[update] {label}: WARNING jinja re-download failed "
+              f"({err}); wrappers keep their current template")
+    else:
+        try:
+            CAPLIFT_DIR.mkdir(parents=True, exist_ok=True)
+            jdst = CAPLIFT_DIR / f"chat_template-{label}.jinja"
+            jdst.write_text(text, encoding="utf-8")
+            print(f"[update] [jinja] -> {jdst}")
+        except OSError as e:
+            print(f"[update] {label}: WARNING could not cache the jinja "
+                  f"({e}); wrappers keep their current template")
+    # 3. Re-verify + re-attach the family's wrappers. The shared cache
+    #    keeps the fresh jinja in memory: verify/fix never re-download it.
+    entries = _update_family_wrappers(fam_key, fam)
+    if not entries:
+        print(f"[update] {label}: no wrappers tracked for this family; "
+              "pack updated, nothing to re-attach")
+        return
+    cache = jinja_cache
+    n_ok = n_fixed = n_broken = 0
+    for w in entries:
+        mk = w.get("modelKey", "?")
+        if verify_one_wrapper(w, token=token, cache=cache):
+            n_ok += 1
+            continue
+        # Failed verify: repair it (re-attach the fresh template, then
+        # re-verify). fix_one_wrapper never raises.
+        if fix_one_wrapper(w, token=token, cache=cache):
+            n_fixed += 1
+            print(f"[update] {label}: {mk} re-attached and re-verified")
+        else:
+            n_broken += 1
+            print(f"[update] {label}: WARNING {mk} could not be "
+                  "re-attached; manual fallback: paste the jinja into "
+                  "the wrapper's Prompt Template")
+    print(f"[update] {label}: wrappers: {n_ok} verified, {n_fixed} "
+          f"re-attached, {n_broken} still broken")
+
+
 def run_doctor(env_file=None, json_mode=False):
     """--doctor: read-only health check of the install state.
 
@@ -2851,6 +3261,19 @@ def main():
                          "packs are up-to-date and no installer update is "
                          "available, 1 when an update is available or a pack "
                          "check could not complete (offline)")
+    ap.add_argument("--update", action="store_true",
+                    help="apply mode: run the same pack revision check as "
+                         "--check-updates, then for every installed family "
+                         "with an update available re-download the changed "
+                         "pack files, re-download the jinja template, "
+                         "re-verify/re-attach the family's wrappers and "
+                         "verify. Up-to-date families are never touched; "
+                         "families whose check could not complete (offline) "
+                         "are left untouched and reported. With --dry-run "
+                         "prints the full plan (pack URLs, attach targets, "
+                         "verify steps) and writes nothing. Exit 0 when "
+                         "every family is up-to-date or updated, 1 when an "
+                         "update could not be applied or a check failed")
     ap.add_argument("--doctor", action="store_true",
                     help="read-only health check: grouped pass/warn/fail "
                          "checklist over the registry, hub cache, wrapper "
@@ -2874,11 +3297,11 @@ def main():
         if args.tui:
             raise SystemExit("ERROR: --json cannot be combined with --tui")
         if not (args.verify or args.fix or args.check_updates
-                or args.doctor or args.batch is not None
+                or args.doctor or args.update or args.batch is not None
                 or args.all_families):
             raise SystemExit("ERROR: --json needs one of --verify, --fix, "
-                             "--check-updates, --doctor, --batch or "
-                             "--all-families")
+                             "--check-updates, --doctor, --update, --batch "
+                             "or --all-families")
         if args.model_key and (args.batch is not None or args.all_families):
             raise SystemExit("ERROR: --model-key cannot be combined with "
                              "--batch/--all-families")
@@ -2889,13 +3312,31 @@ def main():
         # exit 2 (the usage-error code argparse and the other guards
         # use for bad flag combos).
         for flag in ("--uninstall", "--tui", "--verify", "--fix",
-                     "--check-updates", "--batch", "--all-families",
-                     "--dry-run"):
+                     "--check-updates", "--update", "--batch",
+                     "--all-families", "--dry-run"):
             if getattr(args, flag.lstrip("-").replace("-", "_")):
                 print(f"ERROR: --doctor cannot be combined with {flag}",
                       file=sys.stderr)
                 raise SystemExit(2)
         raise SystemExit(run_doctor(env_file=args.env_file,
+                                    json_mode=args.json))
+    if args.update:
+        # --update is a standalone apply mode: it runs its own revision
+        # check and apply pass. Every other mode/install flag fails
+        # loudly here, before any run starts: ERROR on stderr, EMPTY
+        # stdout, exit 2 (same guard contract as --doctor). --dry-run,
+        # --json, --env-file and --family compose with it.
+        for flag in ("--uninstall", "--tui", "--verify", "--fix",
+                     "--check-updates", "--batch", "--all-families",
+                     "--model-key", "--no-wrap", "--no-attach",
+                     "--update-packs", "--force-wrap"):
+            if getattr(args, flag.lstrip("-").replace("-", "_")):
+                print(f"ERROR: --update cannot be combined with {flag}",
+                      file=sys.stderr)
+                raise SystemExit(2)
+        raise SystemExit(run_update(env_file=args.env_file,
+                                    dry_run=args.dry_run,
+                                    family=args.family,
                                     json_mode=args.json))
     if args.uninstall:
         raise SystemExit(run_uninstall(model_key=args.model_key, assume_yes=args.yes))
