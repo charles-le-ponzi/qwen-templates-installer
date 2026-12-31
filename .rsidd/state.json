@@ -1012,6 +1012,53 @@
       "reasons": [],
       "push": "failed: error: src refspec dev does not match any\nerror: failed to push some refs to 'https://github.com/charles-le-ponzi/qwen-templates-installer'",
       "mutation_evidence": "budget-skipped: 110 mutants need at least 6600s of wall clock and the budget is 900s, so the run was skipped and there is no mutation evidence."
+    },
+    {
+      "id": 64,
+      "kind": "build",
+      "job": "polish/docs: troubleshooting guide in README - common failures (offline install, corrupt config, missing caplift, tampered pack) each with the exact doctor/verify/fix command",
+      "scope": [
+        "README.md",
+        ".rsidd/evaluate.py"
+      ],
+      "status": "committed",
+      "verdict": "KEEP",
+      "score": 100.0,
+      "evals": {
+        "total": 100.0,
+        "target": 100.0,
+        "reached": true,
+        "timestamp": "2026-12-31T15:15:22+00:00",
+        "config_hash": "0462da5c79e137a06f4855d7920ef63f4d719176b58b76317625faf1fec375d8",
+        "checks": [
+          {
+            "name": "theme_evaluator",
+            "weight": 100.0,
+            "passed": true,
+            "exit_code": 0,
+            "timed_out": false,
+            "output": "AILED, other family untouched, rc 1); --update in --help; hermetic (fake http_get, temp-dir hub, HF_TOKEN removed, all seams restored)\n  [PASS] troubleshooting-guide: 4 entries (offline install, corrupt config, missing caplift, tampered pack) each Symptom->Cause->Fix->Verify with exact fix command; all documented flags real per --help; quoted error excerpts verbatim in source; hermetic (no network, no writes)\n============================================================\nSCORE: 100 (50/50 checks)\n"
+          }
+        ]
+      },
+      "commit": "a23719f3df1acb75eb1cd6aaeb4544b2ce0549bd",
+      "started_at": "2026-12-31T12:57:31.595643+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      },
+      "reasons": [],
+      "push": "failed: error: src refspec dev does not match any\nerror: failed to push some refs to 'https://github.com/charles-le-ponzi/qwen-templates-installer'"
     }
   ],
   "runs": {
@@ -1020,6 +1067,12 @@
       "heartbeat": "2026-12-31T09:13:16.808029+00:00",
       "task_id": "round-63",
       "round": 63
+    },
+    "2524": {
+      "pid": 2524,
+      "heartbeat": "2026-12-31T12:57:31.595652+00:00",
+      "task_id": "round-64",
+      "round": 64
     }
   },
   "scout": {
@@ -1198,6 +1251,12 @@
         "verdict": "KEEP",
         "note": "",
         "at": "2026-12-31T12:39:26.574535+00:00"
+      },
+      {
+        "round": 64,
+        "verdict": "KEEP",
+        "note": "",
+        "at": "2026-12-31T15:20:25.345402+00:00"
       }
     ],
     "last_digest_warning": null,

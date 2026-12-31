@@ -2,12 +2,14 @@
 
 ## STATUS
 
-- **Current score:** 100/100 (49/49 checks)
+- **Current score:** 100/100 (50/50 checks)
 - **Queue depth:** 1 (harden/install atomic-config score 0 — likely a stale duplicate of the round-57 job that already KEEP'd; next fire's tick/reclaim should sort it)
-- **Last round:** 63 (KEEP — --update mode: the feature was already implemented in the tree by stale rounds 59–62 (uncommitted, 4 fires died mid-round); worker audited it against the spec (all 7 spec items verified, no defects), added tests/test_update_mode.py (9 hermetic tests), suite 102 passed + 1 xfailed, eval 100 (49/49), mutation gate budget-skipped (110 mutants > 900s budget, no report, verdict unchanged), commit bafb71a, pushed origin main)
-- **Next job:** troubleshooting docs (score 39, popped for round 64 — README troubleshooting guide + hermetic evaluator check; overlaps evaluate.py lane with round 63, ran serial)
+- **Last round:** 64 (KEEP — README troubleshooting guide: 4 entries (offline install, corrupt config, missing caplift, tampered pack), Symptom→Cause→Fix→Verify, every command verified against --help + source; hermetic troubleshooting-guide evaluator check (negative-tested: broken flag, missing entry, missing label all caught); eval 100 (50/50), suite 102+1xfail, mutation gate 6/6 killed ratio 1.00, commit a23719f, pushed origin main)
+- **Next job:** tick decides — queue holds the score-0 atomic-config item (see depth note); if the queue empties, run a scout wave
 
 ## RECENT ACTIVITY
+
+- **2026-12-31 06:00 EST:** Fire (same fire as the 04:00 entry above, continued). Round 64 (troubleshooting docs, scope README.md,.rsidd/evaluate.py — serial after 63, shared evaluate.py lane). Worker (synchronous, ~130 min): prior-art search grounded the Symptom→Cause→Fix→Verify entry pattern (Nimbus/simplyutils guides: exact error excerpts, common-first, no hypothetical catalogs); delivered the README section + hermetic troubleshooting-guide check (verifies all 4 entries, exact fix commands, flags real per --help, error excerpts verbatim in source; negative-tested 3 ways). Driver re-verified: eval 100 (50/50), pytest 102+1xfail, lane clean. Eval 100 → verdict KEEP (mutation 6/6 killed, ratio 1.00), commit a23719f, pushed origin main. Plugin freshness gate ran: STALE — but the staleness is rsidd-v3's own uncommitted references/driver-protocol.md (the gate targets the rsidd-v3 repo via _repo_root(), not this project; this repo ships no mirror — hermes-plugin/ empty, never committed). Did NOT touch rsidd-v3's live state from this fire; recorded in NOTES below for the rsidd loop. Round 64 close: ledger committed, pushed. Queue depth 1; chain stage skipped (queue non-empty). Fire total: 2 rounds gated (63 KEEP --update mode, 64 KEEP troubleshooting docs), both pushed.
 
 - **2026-12-31 04:00 EST:** Fire. Health check: server up (port 2345, /v1/models HTTP 200). Tick: NEXT-JOB (--update mode, owner score 100). Fire brief's "97/100, one check fails" STALE again — evaluator already 100/100 (49/49) at fire start, including a passing update-mode check. Root cause found: stale rounds 59–62 (four fires died mid-round on this same job) left the complete implementation uncommitted in the tree (caplift_setup.py +451, evaluate.py +263). Round 63 begun (scope caplift_setup.py,.rsidd/evaluate.py,tests/), queue popped (depth 2); docs job popped too (scope README.md,.rsidd/evaluate.py — overlaps evaluate.py, serial). Worker (synchronous, ~95 min, no guard per precedent): audited all 7 spec items end-to-end — no defects, no edits to caplift_setup.py/evaluate.py; gap fixed: no dedicated pytest file for --update → added tests/test_update_mode.py (9 hermetic tests: dry-run zero-writes, apply re-download+re-attach, up-to-date untouched, offline rc 1). Driver re-verified: pytest 102 passed + 1 xfailed, eval 100. Eval 100 → verdict KEEP (mutation budget-skipped, 110 mutants vs 900s), commit bafb71a. Verdict push failed on refspec dev (by design here) → pushed origin main manually (cfd7483..bafb71a). Fire tail: mission STATUS updated, plugin check, round 63 close. Then round 64 begun for the docs job, worker dispatched.
 
@@ -39,7 +41,8 @@
 
 ## NOTES
 
-- Evaluator scores 100/100 with 46 checks (all passing).
-- tests/ directory exists with smoke + install-progress + json-mode + clean-machine tests (47 passed + 1 xfailed); pytest installed.
+- Plugin freshness gate semantics (2026-12-31): `python -m rsidd.plugin check/build` targets the rsidd-v3 repo root (`_repo_root()` = parent of the rsidd package), NOT this project. This repo ships no mirror (hermes-plugin/ is empty and was never committed). When the gate reports stale here, the staleness is rsidd-v3's own uncommitted source (e.g. references/driver-protocol.md) — the rsidd loop owns that mirror and rebuilds it in its own ops commits. Do not rebuild/commit rsidd-v3's mirror from this project's fires.
+- Evaluator scores 100/100 with 50 checks (all passing).
+- tests/ directory exists with smoke + install-progress + json-mode + clean-machine + update-mode tests (102 passed + 1 xfailed); pytest installed.
 - All prior rounds' work is committed; ops ledger committed by round close.
 - Repo branch is `main`; the rsidd dev/release branch model does not apply here (push refspec `dev` fails by design — push `origin main` manually).
