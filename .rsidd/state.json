@@ -18,35 +18,11 @@
   "meta": {
     "last_selfcheck": null,
     "suite_pass": true,
-    "last_compact": "2026-12-26T11:17:09.851136+00:00",
+    "last_compact": "2026-12-31T09:11:12.146513+00:00",
     "compact_keep": 20
   },
   "problems": [],
   "queue": [
-    {
-      "job": "feature/update: add an --update mode that applies the pack revision check-updates reports - re-download changed packs, re-wrap, re-attach, verify, with the dry-run plan available first, hermetic evaluator check",
-      "scope": [
-        "caplift_setup.py",
-        ".rsidd/evaluate.py"
-      ],
-      "source": "scout",
-      "score": 45.0,
-      "created": "2026-12-25T12:54:28.407506+00:00",
-      "win_size": "medium",
-      "shipping_risk": "medium"
-    },
-    {
-      "job": "polish/docs: troubleshooting guide in README - common failures (offline install, corrupt config, missing caplift, tampered pack) each with the exact doctor/verify/fix command, hermetic evaluator check",
-      "scope": [
-        "README.md",
-        ".rsidd/evaluate.py"
-      ],
-      "source": "scout",
-      "score": 39.0,
-      "created": "2026-12-25T12:54:28.407508+00:00",
-      "win_size": "small",
-      "shipping_risk": "medium"
-    },
     {
       "job": "harden/install: atomic config writes with backup-then-restore for template attach - write to a temp file in the same directory, atomic rename, keep a .bak of the previous config, restore on failed attach, hermetic evaluator check",
       "scope": [
@@ -182,73 +158,6 @@
       "not_verified": []
     },
     {
-      "id": 39,
-      "kind": "build",
-      "job": "harden/install: clean-machine install verification - hermetic end-to-end simulation of a fresh machine (sandboxed LM Studio config + caplift registry + hub cache) proving the full install path works from zero and every release stays installable and verifiable",
-      "scope": [
-        "tests/",
-        ".rsidd/evaluate.py"
-      ],
-      "status": "committed",
-      "verdict": "KEEP",
-      "score": 100.0,
-      "evals": {
-        "total": 100.0,
-        "target": 100.0,
-        "reached": true,
-        "timestamp": "2026-12-20T12:16:28+00:00",
-        "config_hash": "0462da5c79e137a06f4855d7920ef63f4d719176b58b76317625faf1fec375d8",
-        "checks": [
-          {
-            "name": "theme_evaluator",
-            "weight": 100.0,
-            "passed": true,
-            "exit_code": 0,
-            "timed_out": false,
-            "output": "clean-machine install from zero: packs+jinja downloaded (cached bytes match upstream), wrap recorded in the registry (targetDir inside the sandbox), template attached+verified; run_verify 1/1 exit 0 with the config byte-identical; tampered config fails verify (rc 1, loud WARNING) and run_verify(fix=True) repairs it (1 fixed, exit 0); no network (fake http_get), HF_TOKEN removed, all writes inside the temp dir\n============================================================\nSCORE: 100 (41/41 checks)\n"
-          }
-        ]
-      },
-      "commit": "2fbdf922961404d376360e7861ad3e467fdf5256",
-      "started_at": "2026-12-20T10:57:48.757850+00:00",
-      "verified": [],
-      "not_verified": [],
-      "push": "pushed"
-    },
-    {
-      "id": 40,
-      "kind": "build",
-      "job": "polish/docs: clean-machine quickstart in README - exact steps from zero to working selector on a fresh LM Studio install, with the verify command as the proof step",
-      "scope": [
-        "README.md"
-      ],
-      "status": "committed",
-      "verdict": "KEEP",
-      "score": 100.0,
-      "evals": {
-        "total": 100.0,
-        "target": 100.0,
-        "reached": true,
-        "timestamp": "2026-12-20T12:16:33+00:00",
-        "config_hash": "0462da5c79e137a06f4855d7920ef63f4d719176b58b76317625faf1fec375d8",
-        "checks": [
-          {
-            "name": "theme_evaluator",
-            "weight": 100.0,
-            "passed": true,
-            "exit_code": 0,
-            "timed_out": false,
-            "output": "clean-machine install from zero: packs+jinja downloaded (cached bytes match upstream), wrap recorded in the registry (targetDir inside the sandbox), template attached+verified; run_verify 1/1 exit 0 with the config byte-identical; tampered config fails verify (rc 1, loud WARNING) and run_verify(fix=True) repairs it (1 fixed, exit 0); no network (fake http_get), HF_TOKEN removed, all writes inside the temp dir\n============================================================\nSCORE: 100 (41/41 checks)\n"
-          }
-        ]
-      },
-      "commit": "fc4816b45341510654a4975bfc6f397632e015d8",
-      "started_at": "2026-12-20T10:57:49.175540+00:00",
-      "verified": [],
-      "not_verified": [],
-      "push": "pushed"
-    },
-    {
       "id": 41,
       "kind": "build",
       "job": "feature/install: --json output mode for scripts - machine-readable results for --verify, --fix, --check-updates, and batch install so automation and the TUI can consume one stable format",
@@ -277,53 +186,6 @@
         "core_files": [],
         "reason": "No core machinery files in scope."
       }
-    },
-    {
-      "id": 42,
-      "kind": "build",
-      "job": "feature/install: --json output mode for scripts - machine-readable results for --verify, --fix, --check-updates, and batch install so automation and the TUI can consume one stable format",
-      "scope": [
-        "caplift_setup.py",
-        ".rsidd/evaluate.py",
-        "tests/"
-      ],
-      "status": "committed",
-      "verdict": "KEEP",
-      "score": 100.0,
-      "evals": {
-        "total": 100.0,
-        "target": 100.0,
-        "reached": true,
-        "timestamp": "2026-12-21T11:57:27+00:00",
-        "config_hash": "0462da5c79e137a06f4855d7920ef63f4d719176b58b76317625faf1fec375d8",
-        "checks": [
-          {
-            "name": "theme_evaluator",
-            "weight": 100.0,
-            "passed": true,
-            "exit_code": 0,
-            "timed_out": false,
-            "output": "SON (json.loads on the whole stream, one line, no ANSI), prose on stderr; exit codes preserved (rc 1 -> ok false: tampered verify, offline fix, update-available, failing batch item); text mode without --json still prints human text; --json in --help; invalid combos (--uninstall/--tui/no mode/--model-key+--batch) fail loudly with empty stdout; hermetic (fake downloads, sandbox hub, stubbed caplift/run_install)\n============================================================\nSCORE: 100 (42/42 checks)\n"
-          }
-        ]
-      },
-      "commit": "6a9234d4a1e46654bb9405af3ca350162ea1f008",
-      "started_at": "2026-12-21T10:26:55.044301+00:00",
-      "verified": [],
-      "not_verified": [],
-      "cold_review": {
-        "verdict": "PASS",
-        "reasons": [],
-        "findings": [],
-        "waived": false,
-        "waiver_reason": ""
-      },
-      "ceremony": {
-        "level": "light",
-        "core_files": [],
-        "reason": "No core machinery files in scope."
-      },
-      "push": "pushed"
     },
     {
       "id": 43,
@@ -983,14 +845,181 @@
           "reason": "kill ratio 0.85 is below the 0.85 threshold (11 of 13 viable mutants killed); 2 unexplained survivor(s) remain on the changed lines; The kill ratio is 0.846154, below the required threshold of 0.85."
         }
       ]
+    },
+    {
+      "id": 59,
+      "kind": "build",
+      "job": "feature/update: add an --update mode that applies the pack revision check-updates reports - re-download changed packs, re-wrap, re-attach, verify, with the dry-run plan available first, hermetic evaluator check",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py"
+      ],
+      "status": "stale",
+      "verdict": null,
+      "score": null,
+      "evals": null,
+      "commit": null,
+      "started_at": "2026-12-27T08:09:19.873028+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      }
+    },
+    {
+      "id": 60,
+      "kind": "build",
+      "job": "feature/update: add an --update mode that applies the pack revision check-updates reports - re-download changed packs, re-wrap, re-attach, verify, with the dry-run plan available first, hermetic evaluator check",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py"
+      ],
+      "status": "stale",
+      "verdict": null,
+      "score": null,
+      "evals": null,
+      "commit": null,
+      "started_at": "2026-12-27T13:25:06.013273+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      }
+    },
+    {
+      "id": 61,
+      "kind": "build",
+      "job": "feature/update: add an --update mode that applies the pack revision check-updates reports - re-download changed packs, re-wrap, re-attach, verify, with the dry-run plan available first, hermetic evaluator check",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py",
+        "tests/"
+      ],
+      "status": "stale",
+      "verdict": null,
+      "score": null,
+      "evals": null,
+      "commit": null,
+      "started_at": "2026-12-28T09:02:13.896367+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      }
+    },
+    {
+      "id": 62,
+      "kind": "build",
+      "job": "feature/update: add an --update mode that applies the pack revision check-updates reports - re-download changed packs, re-wrap, re-attach, verify, with the dry-run plan available first, hermetic evaluator check",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py",
+        "tests/"
+      ],
+      "status": "stale",
+      "verdict": null,
+      "score": null,
+      "evals": null,
+      "commit": null,
+      "started_at": "2026-12-30T10:43:02.312304+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      }
+    },
+    {
+      "id": 63,
+      "kind": "build",
+      "job": "feature/update: add --update mode for pack revision check-updates",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py",
+        "tests/"
+      ],
+      "status": "committed",
+      "verdict": "KEEP",
+      "score": 100.0,
+      "evals": {
+        "total": 100.0,
+        "target": 100.0,
+        "reached": true,
+        "timestamp": "2026-12-31T11:34:40+00:00",
+        "config_hash": "0462da5c79e137a06f4855d7920ef63f4d719176b58b76317625faf1fec375d8",
+        "checks": [
+          {
+            "name": "theme_evaluator",
+            "weight": 100.0,
+            "passed": true,
+            "exit_code": 0,
+            "timed_out": false,
+            "output": "ry-run plan names every pack re-download URL, the attach target and the verify step with ZERO writes and no download beyond the check's manifest fetch; --json envelope {ok,mode,data,error} with matching counts; offline -> untouched + rc 1; per-family failure isolation (404 -> FAILED, other family untouched, rc 1); --update in --help; hermetic (fake http_get, temp-dir hub, HF_TOKEN removed, all seams restored)\n============================================================\nSCORE: 100 (49/49 checks)\n"
+          }
+        ]
+      },
+      "commit": "bafb71a9403f7c306c1cb793855818b57921f4d8",
+      "started_at": "2026-12-31T09:13:16.808016+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      },
+      "reasons": [],
+      "push": "failed: error: src refspec dev does not match any\nerror: failed to push some refs to 'https://github.com/charles-le-ponzi/qwen-templates-installer'",
+      "mutation_evidence": "budget-skipped: 110 mutants need at least 6600s of wall clock and the budget is 900s, so the run was skipped and there is no mutation evidence."
     }
   ],
   "runs": {
-    "30656": {
-      "pid": 30656,
-      "heartbeat": "2026-12-26T13:36:11.229108+00:00",
-      "task_id": "round-58",
-      "round": 58
+    "18152": {
+      "pid": 18152,
+      "heartbeat": "2026-12-31T09:13:16.808029+00:00",
+      "task_id": "round-63",
+      "round": 63
     }
   },
   "scout": {
@@ -1163,6 +1192,12 @@
         "verdict": "ROLLBACK",
         "note": "",
         "at": "2026-12-26T14:49:26.625776+00:00"
+      },
+      {
+        "round": 63,
+        "verdict": "KEEP",
+        "note": "",
+        "at": "2026-12-31T12:39:26.574535+00:00"
       }
     ],
     "last_digest_warning": null,
