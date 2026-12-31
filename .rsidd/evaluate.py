@@ -4969,6 +4969,106 @@ def t_update_mode():
             "seams restored)")
 
 
+# 50. Feature: README troubleshooting guide (round 64). Hermetic: reads
+#     README.md and caplift_setup.py as text plus one --help run (the same
+#     seam t_help / t_update_mode use). Verifies: (1) the section exists
+#     with the four named failure entries (offline install, corrupt config,
+#     missing caplift, tampered pack), each in the uniform
+#     Symptom -> Cause -> Fix -> Verify order; (2) each entry carries its
+#     exact fix command; (3) every --flag documented anywhere in the
+#     section is a real CLI flag per --help (no documented command that
+#     does not exist); (4) the symptom/error excerpts the guide quotes
+#     appear verbatim in the installer source, so the guide cannot drift
+#     from the code's real error strings.
+def t_troubleshooting():
+    import re
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    src = SCRIPT.read_text(encoding="utf-8")
+    m = re.search(r"^## Troubleshooting\s*$(.*?)(?=^## |\Z)",
+                  readme, re.M | re.S)
+    assert m, "README has no '## Troubleshooting' section"
+    section = m.group(1)
+
+    # (1)+(2) the four named entries, uniform order, exact fix command.
+    entries = [
+        ("offline install", "python caplift_setup.py`"),
+        ("corrupt config", "python caplift_setup.py --verify --fix"),
+        ("missing caplift", "python caplift_setup.py`"),
+        ("tampered pack", "python caplift_setup.py --update-packs"),
+    ]
+    # (each entry heading must exist; order in the README is free)
+    for name, _ in entries:
+        first = name.split()[0]
+        assert re.search(r"^###\s+" + re.escape(first) + r"\b",
+                         section, re.M | re.I), \
+            f"troubleshooting entry missing: {name!r}"
+    # Slice each entry body: from its heading to the next heading/EOF.
+    spans = []
+    for name, _ in entries:
+        first = name.split()[0]
+        mm = re.search(r"^###\s+" + re.escape(first) + r"\b.*$",
+                       section, re.M | re.I)
+        end = re.search(r"^###? ", section[mm.end():], re.M)
+        body = section[mm.end():mm.end() + end.start()] if end \
+            else section[mm.end():]
+        spans.append((name, body))
+    for name, body in spans:
+        for label in ("**Symptom:**", "**Cause:**", "**Fix:**",
+                      "**Verify:**"):
+            assert label in body, f"{name!r} entry missing {label}"
+        order = [body.index(l) for l in ("**Symptom:**", "**Cause:**",
+                                         "**Fix:**", "**Verify:**")]
+        assert order == sorted(order), \
+            f"{name!r} entry order is not Symptom->Cause->Fix->Verify"
+        fix_cmd = dict(entries)[name]
+        fix_at = body.index("**Fix:**")
+        verify_at = body.index("**Verify:**")
+        assert fix_cmd in body[fix_at:verify_at], \
+            f"{name!r} Fix line does not carry {fix_cmd!r}"
+
+    # (3) every --flag in the section must exist in the real CLI surface.
+    r = subprocess.run([sys.executable, str(SCRIPT), "--help"],
+                       capture_output=True, text=True, timeout=60,
+                       encoding="utf-8", errors="replace")
+    assert r.returncode == 0, f"--help exit {r.returncode}"
+    real_flags = set(re.findall(r"(--[a-z][a-z-]+)", r.stdout))
+    doc_flags = set(re.findall(r"(--[a-z][a-z-]+)", section))
+    assert doc_flags, "troubleshooting section documents no flags at all"
+    unknown = doc_flags - real_flags
+    assert not unknown, f"documented flags not in --help: {sorted(unknown)}"
+
+    # (4) the quoted error excerpts must exist in the installer source.
+    #     Whitespace-normalized on both sides: the installer wraps long
+    #     messages across f-string lines, the README wraps across columns.
+    src_flat = " ".join(src.split())
+    excerpts = [
+        "network unreachable - check your connectivity and re-run",
+        "could not fetch caplift release info",
+        "could not download caplift release",
+        "downloaded caplift zip is corrupt",
+        "config unreadable/corrupt",
+        "config not found",
+        "unreadable/unparseable",
+        "sha256 mismatch (expected",
+        # NB: the source splits this message across two f-string literals
+        # ("...against the upstream " + "manifest (expected..."), so the
+        # excerpt stops before the split point.
+        "failed SHA256 verification against the upstream",
+        "refusing to write unverified bytes",
+    ]
+    for ex in excerpts:
+        assert " ".join(ex.split()) in src_flat, \
+            f"guide quotes {ex!r} but it is not in the source"
+    section_flat = " ".join(section.split())
+    for ex in excerpts:
+        assert " ".join(ex.split()) in section_flat, \
+            f"excerpt {ex!r} verified in source but not quoted in the guide"
+    return ("4 entries (offline install, corrupt config, missing caplift, "
+            "tampered pack) each Symptom->Cause->Fix->Verify with exact fix "
+            "command; all documented flags real per --help; quoted error "
+            "excerpts verbatim in source; hermetic (no network, no writes)")
+
+
 # Theme list derived from themes.py itself (single source of truth). The
 # import happens at module load, so every check function sees the real count.
 sys.path.insert(0, str(ROOT))
@@ -5026,6 +5126,7 @@ def main():
     check("doctor", t_doctor)
     check("atomic-config-writes", t_atomic_config)
     check("update-mode", t_update_mode)
+    check("troubleshooting-guide", t_troubleshooting)
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

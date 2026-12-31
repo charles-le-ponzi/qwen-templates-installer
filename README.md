@@ -195,3 +195,84 @@ so nothing here goes stale.
   then re-verified; the run ends with a `fixed / still broken` summary.
   `--fix` alone implies `--verify`.
 - CapLift by SegaraRai; background: LM Studio issue #1321.
+
+## Troubleshooting
+
+Common failures, most common first. Every entry follows the same order:
+**Symptom** (what you see) → **Cause** → **Fix** (exact command) →
+**Verify** (read-only check that confirms it). When in doubt, start with
+`python caplift_setup.py --doctor` — a read-only health checklist over the
+registry, hub cache, wrapper attaches, config validity, pack revisions and
+the installer version (exit 0 when nothing failed; `--json` for scripts).
+
+### Offline install (no network / HF unreachable)
+
+- **Symptom:** `ERROR downloading <file>: network unreachable - check your
+  connectivity and re-run; downloads resume from cache (already-downloaded
+  files are kept)`, or `ERROR: could not fetch caplift release info: ...`.
+- **Cause:** HuggingFace (or GitHub, for the caplift release) is
+  unreachable. Downloads retry on transient failures only, then stop with
+  this guidance — never a raw traceback. Already-downloaded files are kept.
+- **Fix:** restore connectivity, then re-run the installer:
+  `python caplift_setup.py`. It resumes from cache and re-downloads only
+  what is missing.
+- **Verify:** `python caplift_setup.py --doctor`. Offline, the
+  pack-revisions and installer-ver groups degrade to `[WARN]` ("re-run
+  --doctor when the network is back") instead of failing; once online they
+  should report pass.
+
+### Corrupt config (wrapper config unreadable / template missing)
+
+- **Symptom:** doctor prints `[FAIL] config-validity ... config
+  unreadable/corrupt (...)` (or `config not found ... (never attached?)`),
+  or `--verify` prints `[verify] WARNING: ... config unreadable/unparseable
+  on read-back`.
+- **Cause:** a wrapper's LM Studio config
+  (`.internal/user-concrete-model-default-config/local/….json`) was
+  truncated, hand-edited into invalid JSON, or the template field was
+  removed. The installer's own writes are atomic (temp + fsync +
+  `os.replace`, with a `.bak` snapshot), so this is almost always an
+  external edit or a crash mid-write by something else.
+- **Fix:** `python caplift_setup.py --verify --fix` — re-attaches the
+  template to every wrapper that failed verification (idempotent; unrelated
+  config fields are kept), then re-verifies and prints a fixed / still-broken
+  summary.
+- **Verify:** `python caplift_setup.py --verify` (read-only) ends with
+  `[verify] OK` per wrapper, or `python caplift_setup.py --doctor` shows
+  config-validity and wrapper-attach passing.
+
+### Missing caplift (`lmstudio-caplift.exe` not found)
+
+- **Symptom:** `[caplift] not found at ...\lmstudio-caplift\lmstudio-caplift.exe
+  - downloading latest release...`, possibly followed by
+  `ERROR: could not download caplift release: ...` (offline) or
+  `ERROR: downloaded caplift zip is corrupt: ...`.
+- **Cause:** the caplift CLI is not installed at
+  `%USERPROFILE%\.lmstudio-caplift\`. The installer downloads the latest
+  GitHub release automatically on first run; the errors above mean that
+  download failed (usually offline).
+- **Fix:** restore connectivity and re-run `python caplift_setup.py` — it
+  installs `lmstudio-caplift.exe` itself. No manual download needed.
+- **Verify:** the re-run prints `[caplift] installed <tag> -> ...` and
+  continues; `python caplift_setup.py --doctor` then reports the registry
+  group pass.
+
+### Tampered pack (SHA256 mismatch)
+
+- **Symptom:** `[pack] <file>: sha256 mismatch (expected <64-hex>, got
+  <64-hex>) - re-downloading once from upstream`, then
+  `ERROR: <file> failed SHA256 verification against the upstream manifest
+  (expected <64-hex>, got <64-hex>) - the download is corrupt or tampered
+  with; refusing to write unverified bytes (fail closed, re-run after
+  checking upstream)`.
+- **Cause:** downloaded pack bytes do not match the SHA256 the upstream
+  manifest publishes. The installer re-downloads once automatically; a
+  second mismatch means the bytes on disk (or upstream) are bad, so it
+  refuses to write them (fail closed) and names both full digests.
+- **Fix:** `python caplift_setup.py --update-packs` — replaces the hub pack
+  files deliberately with freshly verified downloads. (For routine
+  revisions, `python caplift_setup.py --check-updates` reports what changed
+  and `python caplift_setup.py --update` applies it; `--update --dry-run`
+  prints the exact plan first.)
+- **Verify:** `python caplift_setup.py --doctor` — hub-cache and
+  pack-revisions groups pass; `--check-updates` reports up-to-date.
