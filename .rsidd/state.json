@@ -22,7 +22,45 @@
     "compact_keep": 20
   },
   "problems": [],
-  "queue": [],
+  "queue": [
+    {
+      "job": "verify/ci: add a scheduled nightly drift-check workflow - report-only GitHub Action on an off-minute UTC cron plus workflow_dispatch that re-fetches the hub pack manifest and chat_template.jinja for every family, re-runs pytest and .rsidd/evaluate.py, and opens an issue naming the drifted item when the pack or suite stops resolving; never gates a push",
+      "scope": [
+        ".github/workflows/",
+        "tests/"
+      ],
+      "source": "scout",
+      "score": 54.0,
+      "created": "2027-01-01T15:38:43.395151+00:00",
+      "win_size": "medium",
+      "shipping_risk": "high"
+    },
+    {
+      "job": "polish/docs: document and surface the LM Studio engine caveat - the custom prompt template applies on the llama.cpp engine but is ignored on the Splash engine (lmstudio-bug-tracker#2770); add a README troubleshooting entry and a --doctor info note so users whose Effort selector never appears know to check the engine",
+      "scope": [
+        "README.md",
+        "caplift_setup.py"
+      ],
+      "source": "scout",
+      "score": 33.0,
+      "created": "2027-01-01T15:38:43.395156+00:00",
+      "win_size": "small",
+      "shipping_risk": "medium"
+    },
+    {
+      "job": "harden/verify: optional jinja render smoke in --verify - render the attached chat_template.jinja against a small fixed sample conversation with jinja2 when it is installed, report OK or the exact template error, and skip with a note when jinja2 is absent; add a hermetic evaluator check with a fake template and a broken template",
+      "scope": [
+        "caplift_setup.py",
+        ".rsidd/evaluate.py",
+        "tests/"
+      ],
+      "source": "scout",
+      "score": 32.0,
+      "created": "2027-01-01T15:38:43.395160+00:00",
+      "win_size": "small",
+      "shipping_risk": "high"
+    }
+  ],
   "rounds": [
     {
       "id": 27,
@@ -1043,7 +1081,7 @@
   ],
   "runs": {},
   "scout": {
-    "last_run": "2026-12-25T12:54:28.409467+00:00",
+    "last_run": "2027-01-01T15:38:43.398199+00:00",
     "strategies_tried": [
       {
         "strategy": "grow",
@@ -1092,44 +1130,47 @@
           "feature/update: add an --update mode that applies the pack revision check-updates reports - re-download changed packs, re-wrap, re-attach, verify, with the dry-run plan available first, hermetic evaluator check",
           "polish/docs: troubleshooting guide in README - common failures (offline install, corrupt config, missing caplift, tampered pack) each with the exact doctor/verify/fix command, hermetic evaluator check"
         ]
+      },
+      {
+        "strategy": "grow",
+        "round": null,
+        "verdict": null,
+        "at": "2027-01-01T15:38:43.394861+00:00",
+        "jobs": [
+          "verify/ci: add a scheduled nightly drift-check workflow - report-only GitHub Action on an off-minute UTC cron plus workflow_dispatch that re-fetches the hub pack manifest and chat_template.jinja for every family, re-runs pytest and .rsidd/evaluate.py, and opens an issue naming the drifted item when the pack or suite stops resolving; never gates a push",
+          "polish/docs: document and surface the LM Studio engine caveat - the custom prompt template applies on the llama.cpp engine but is ignored on the Splash engine (lmstudio-bug-tracker#2770); add a README troubleshooting entry and a --doctor info note so users whose Effort selector never appears know to check the engine",
+          "harden/verify: optional jinja render smoke in --verify - render the attached chat_template.jinja against a small fixed sample conversation with jinja2 when it is installed, report OK or the exact template error, and skip with a note when jinja2 is absent; add a hermetic evaluator check with a fake template and a broken template"
+        ]
       }
     ],
     "current_strategy": "grow",
     "candidates": [
       {
-        "job": "feature/doctor: add a --doctor health-check command that verifies install state (registry, hub cache, wrapper attaches, config validity, pack revisions, installer version) as a grouped pass/warn/fail checklist with exit codes and --json support, hermetic evaluator check",
+        "job": "verify/ci: add a scheduled nightly drift-check workflow - report-only GitHub Action on an off-minute UTC cron plus workflow_dispatch that re-fetches the hub pack manifest and chat_template.jinja for every family, re-runs pytest and .rsidd/evaluate.py, and opens an issue naming the drifted item when the pack or suite stops resolving; never gates a push",
         "scope": [
-          "caplift_setup.py",
-          ".rsidd/evaluate.py"
+          ".github/workflows/",
+          "tests/"
         ],
-        "score": 70.0,
+        "score": 54.0,
         "queued": true
       },
       {
-        "job": "harden/install: atomic config writes with backup-then-restore for template attach - write to a temp file in the same directory, atomic rename, keep a .bak of the previous config, restore on failed attach, hermetic evaluator check",
-        "scope": [
-          "caplift_setup.py",
-          ".rsidd/evaluate.py"
-        ],
-        "score": 61.0,
-        "queued": true
-      },
-      {
-        "job": "feature/update: add an --update mode that applies the pack revision check-updates reports - re-download changed packs, re-wrap, re-attach, verify, with the dry-run plan available first, hermetic evaluator check",
-        "scope": [
-          "caplift_setup.py",
-          ".rsidd/evaluate.py"
-        ],
-        "score": 45.0,
-        "queued": true
-      },
-      {
-        "job": "polish/docs: troubleshooting guide in README - common failures (offline install, corrupt config, missing caplift, tampered pack) each with the exact doctor/verify/fix command, hermetic evaluator check",
+        "job": "polish/docs: document and surface the LM Studio engine caveat - the custom prompt template applies on the llama.cpp engine but is ignored on the Splash engine (lmstudio-bug-tracker#2770); add a README troubleshooting entry and a --doctor info note so users whose Effort selector never appears know to check the engine",
         "scope": [
           "README.md",
-          ".rsidd/evaluate.py"
+          "caplift_setup.py"
         ],
-        "score": 39.0,
+        "score": 33.0,
+        "queued": true
+      },
+      {
+        "job": "harden/verify: optional jinja render smoke in --verify - render the attached chat_template.jinja against a small fixed sample conversation with jinja2 when it is installed, report OK or the exact template error, and skip with a note when jinja2 is absent; add a hermetic evaluator check with a fake template and a broken template",
+        "scope": [
+          "caplift_setup.py",
+          ".rsidd/evaluate.py",
+          "tests/"
+        ],
+        "score": 32.0,
         "queued": true
       }
     ],
