@@ -2012,21 +2012,45 @@ def do_attach(model_key, jinja_path):
     fallback and returns False, so an attach problem never fails the install.
     After writing, the config is read back and the promptTemplate field is
     confirmed present before reporting success (post-install verification).
+    If verification fails, the pre-attach .bak snapshot written by
+    write_config_atomic() is copied back over the config (best effort, the
+    .bak is never re-rotated) so the config returns to its last-known-good
+    state before the WARNING + manual fallback are reported.
     """
     wrapper_key = lookup_wrapper_key(model_key)
     if not wrapper_key:
         print(f"[attach] WARNING: no wrapper found for {model_key} in the caplift registry")
         print(f"[attach]          manual fallback: paste {jinja_path} into the wrapper's Prompt Template")
         return False
+    out = None
     try:
         out = attach_template(CFG_ROOT, wrapper_key, jinja_path)
         ok, detail = verify_attachment(out, jinja_path)
     except Exception as e:  # noqa: BLE001 - attach must never fail the install
         ok, detail = False, f"attach failed ({e})"
-        out = None
+        # NOTE: out keeps the config path when attach_template succeeded and
+        # verify_attachment raised, so the restore below can still run. When
+        # attach_template itself raised, out stays None and no restore runs
+        # (write_config_atomic already restored the config on its own failure).
     if ok:
         print(f"[attach] OK: {detail} -> {out}")
         return True
+    # Verification failed: restore the config from the .bak snapshot
+    # write_config_atomic() took before the attach write (copy .bak -> config,
+    # NEVER re-rotating the .bak) so the config is back at its last-known-good
+    # state. Best effort: no .bak (first-ever attach) or a failed copy simply
+    # leaves the config as written; nothing here may raise.
+    if out is not None:
+        cfg_path = Path(out)
+        bak = Path(str(cfg_path) + ".bak")
+        if bak.exists():
+            try:
+                shutil.copy2(str(bak), str(cfg_path))
+                print(f"[attach] restored {out} from {bak.name} "
+                      f"to last-known-good state")
+            except OSError:
+                print(f"[attach] WARNING: restore from {bak.name} failed "
+                      f"({cfg_path}); the config stays as written")
     print(f"[attach] WARNING: {detail}")
     print(f"[attach]          manual fallback: paste {jinja_path} into the wrapper's Prompt Template")
     return False

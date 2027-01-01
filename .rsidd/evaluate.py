@@ -1614,13 +1614,16 @@ def t_list_filter():
             "short lists ignore '/', help documents '/', <=100 cols")
 
 
-# 32. Feature: post-install verification (round 022). After attach, the
-#     wrapper config is READ BACK and the llm.load.promptTemplate field is
-#     confirmed present before success is reported. verify_attachment() is
-#     a pure read-back checker; do_attach() must print "[attach] OK" only
-#     when the field verified on disk, and a loud WARNING + manual-paste
-#     fallback otherwise (simulated by an attach_template that lands a
-#     field-less config, i.e. LM Studio clobbered it). Sandbox: CFG_ROOT +
+# 32. Feature: post-install verification (round 022) + restore-on-failed-attach
+#     (round 66). After attach, the wrapper config is READ BACK and the
+#     llm.load.promptTemplate field is confirmed present before success is
+#     reported. verify_attachment() is a pure read-back checker; do_attach()
+#     must print "[attach] OK" only when the field verified on disk, and a
+#     loud WARNING + manual-paste fallback otherwise (simulated by an
+#     attach_template that lands a field-less config, i.e. LM Studio clobbered
+#     it). On failed verification the pre-attach .bak snapshot is copied back
+#     over the config (best effort, .bak never re-rotated); with no .bak (first
+#     attach) the config stays as written. Sandbox: CFG_ROOT +
 #     lookup_wrapper_key monkeypatched to a temp dir.
 def t_attach_verify():
     import io as _io
@@ -1695,12 +1698,76 @@ def t_attach_verify():
             assert "manual fallback" in txt, txt
             assert str(jinja) in txt, "WARNING lacks the jinja file path"
             assert "[attach] OK" not in txt, "OK printed despite failed verification"
+            # --- end-to-end: re-attach clobber -> config restored from .bak
+            # (write_config_atomic snapshotted the pre-attach config to .bak;
+            # a failed verify must copy it back WITHOUT re-rotating the .bak)
+            old_jinja = root / "tpl_old.jinja"
+            old_jinja.write_text("{#- old -#}\nold template\n", encoding="utf-8")
+            cs.attach_template(root / "cfg", "local/wrap-1", old_jinja)
+            cfg_file = root / "cfg" / "local" / "wrap-1.json"
+            bak_file = Path(str(cfg_file) + ".bak")
+            pre_bytes = cfg_file.read_bytes()
+            cs.attach_template = clobbering_attach
+            try:
+                buf = _io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    res = cs.do_attach("local/target", jinja)
+            finally:
+                cs.attach_template = real_attach
+            assert res is False, "re-attach with clobbered write returned True"
+            txt = buf.getvalue()
+            assert cfg_file.read_bytes() == pre_bytes, \
+                "config not restored to pre-attach bytes after failed verify"
+            assert bak_file.read_bytes() == pre_bytes, \
+                ".bak was re-rotated during restore"
+            ok2, _ = cs.verify_attachment(str(cfg_file), jinja)
+            assert ok2 is False, "restored config unexpectedly verifies"
+            assert "restored" in txt, f"restore line not printed: {txt}"
+            assert "WARNING" in txt and "manual fallback" in txt, txt
+            assert "[attach] OK" not in txt, "OK printed despite failed verification"
+            # --- end-to-end: first-ever attach (no .bak) -> stays as written
+            first_jinja = root / "tpl_first.jinja"
+            first_jinja.write_text("{#- first -#}\nfirst template\n", encoding="utf-8")
+            first_cfg = root / "cfg" / "local" / "wrap-2.json"
+            first_bak = Path(str(first_cfg) + ".bak")
+            assert not first_bak.exists(), "precondition: no .bak for first attach"
+
+            def clobbering_first_attach(cfg_root, model_key, jp):
+                p = real_attach(cfg_root, model_key, jp)
+                d = json.loads(Path(p).read_text(encoding="utf-8"))
+                d["load"]["fields"] = []  # simulate LM Studio clobbering the field
+                Path(p).write_text(json.dumps(d), encoding="utf-8")
+                return p
+
+            real_lookup_const = cs.lookup_wrapper_key
+            cs.lookup_wrapper_key = lambda mk: "local/wrap-2"
+            cs.attach_template = clobbering_first_attach
+            try:
+                buf = _io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    res = cs.do_attach("local/target-2", first_jinja)
+            finally:
+                cs.attach_template = real_attach
+                cs.lookup_wrapper_key = real_lookup_const
+            assert res is False, "first-attach clobber returned True"
+            txt = buf.getvalue()
+            assert "WARNING" in txt and "manual fallback" in txt, txt
+            assert "[attach] OK" not in txt, txt
+            assert "restored" not in txt, \
+                f"restore line printed with no .bak to restore: {txt}"
+            assert not first_bak.exists(), "restore created a .bak from nothing"
+            d = json.loads(first_cfg.read_text(encoding="utf-8"))
+            assert d["load"]["fields"] == [], \
+                "first-attach config changed despite no .bak to restore"
         finally:
             cs.lookup_wrapper_key = real_lookup
             cs.CFG_ROOT = real_cfg_root
     return ("verify_attachment: positive/0-field/duplicate/tampered/corrupt "
             "all correct; do_attach prints OK only on verified read-back, "
-            "loud WARNING + manual-paste fallback on clobber")
+            "loud WARNING + manual-paste fallback on clobber, and on failed "
+            "verify the config is restored from the .bak snapshot (byte-identical "
+            "to pre-attach, .bak not re-rotated); first-attach without .bak stays "
+            "as written")
 
 
 # 33. Feature: verify-only mode (round 023). --verify / run_verify() reads
