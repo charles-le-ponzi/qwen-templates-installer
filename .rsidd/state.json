@@ -1397,6 +1397,12 @@
         "verdict": "KEEP",
         "note": "",
         "at": "2027-01-02T17:33:57.361116+00:00"
+      },
+      {
+        "round": 68,
+        "verdict": "ROLLBACK",
+        "note": "",
+        "at": "2027-01-02T17:33:58.469312+00:00"
       }
     ],
     "last_digest_warning": null,
@@ -1410,6 +1416,16 @@
         ],
         "note": "",
         "at": "2026-12-26T14:49:26.625776+00:00"
+      },
+      {
+        "round": 68,
+        "job": "polish/docs: document and surface the LM Studio engine caveat - the custom prompt template applies on the llama.cpp engine but is ignored on the Splash engine (lmstudio-bug-tracker#2770); add a README troubleshooting entry and a --doctor info note so users whose Effort selector never appears know to check the engine",
+        "scope": [
+          "README.md",
+          "caplift_setup.py"
+        ],
+        "note": "",
+        "at": "2027-01-02T17:33:58.469312+00:00"
       }
     ]
   },
