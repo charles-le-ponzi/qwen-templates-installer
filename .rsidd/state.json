@@ -24,30 +24,6 @@
   "problems": [],
   "queue": [
     {
-      "job": "verify/ci: add a scheduled nightly drift-check workflow - report-only GitHub Action on an off-minute UTC cron plus workflow_dispatch that re-fetches the hub pack manifest and chat_template.jinja for every family, re-runs pytest and .rsidd/evaluate.py, and opens an issue naming the drifted item when the pack or suite stops resolving; never gates a push",
-      "scope": [
-        ".github/workflows/",
-        "tests/"
-      ],
-      "source": "scout",
-      "score": 54.0,
-      "created": "2027-01-01T15:38:43.395151+00:00",
-      "win_size": "medium",
-      "shipping_risk": "high"
-    },
-    {
-      "job": "polish/docs: document and surface the LM Studio engine caveat - the custom prompt template applies on the llama.cpp engine but is ignored on the Splash engine (lmstudio-bug-tracker#2770); add a README troubleshooting entry and a --doctor info note so users whose Effort selector never appears know to check the engine",
-      "scope": [
-        "README.md",
-        "caplift_setup.py"
-      ],
-      "source": "scout",
-      "score": 33.0,
-      "created": "2027-01-01T15:38:43.395156+00:00",
-      "win_size": "small",
-      "shipping_risk": "medium"
-    },
-    {
       "job": "harden/verify: optional jinja render smoke in --verify - render the attached chat_template.jinja against a small fixed sample conversation with jinja2 when it is installed, report OK or the exact template error, and skip with a note when jinja2 is absent; add a hermetic evaluator check with a fake template and a broken template",
       "scope": [
         "caplift_setup.py",
@@ -59,6 +35,26 @@
       "created": "2027-01-01T15:38:43.395160+00:00",
       "win_size": "small",
       "shipping_risk": "high"
+    },
+    {
+      "job": "verify/ci: add a scheduled nightly drift-check workflow - report-only GitHub Action on an off-minute UTC cron plus workflow_dispatch that re-fetches the hub pack manifest and chat_template.jinja for every family, re-runs pytest and .rsidd/evaluate.py, and opens an issue naming the drifted item when the pack or suite stops resolving; never gates a push",
+      "scope": [
+        ".github/workflows/",
+        "tests/"
+      ],
+      "source": "owner",
+      "score": 0,
+      "created": "2027-01-02T17:33:52.794624+00:00"
+    },
+    {
+      "job": "polish/docs: document and surface the LM Studio engine caveat - the custom prompt template applies on the llama.cpp engine but is ignored on the Splash engine (lmstudio-bug-tracker#2770); add a README troubleshooting entry and a --doctor info note so users whose Effort selector never appears know to check the engine",
+      "scope": [
+        "README.md",
+        "caplift_setup.py"
+      ],
+      "source": "owner",
+      "score": 0,
+      "created": "2027-01-02T17:33:53.059596+00:00"
     }
   ],
   "rounds": [
@@ -1077,9 +1073,133 @@
       },
       "reasons": [],
       "push": "failed: error: src refspec dev does not match any\nerror: failed to push some refs to 'https://github.com/charles-le-ponzi/qwen-templates-installer'"
+    },
+    {
+      "id": 67,
+      "kind": "build",
+      "job": "verify/ci: add a scheduled nightly drift-check workflow - report-only GitHub Action on an off-minute UTC cron plus workflow_dispatch that re-fetches the hub pack manifest and chat_template.jinja for every family, re-runs pytest and .rsidd/evaluate.py, and opens an issue naming the drifted item when the pack or suite stops resolving; never gates a push",
+      "scope": [
+        ".github/workflows/",
+        "tests/"
+      ],
+      "status": "committed",
+      "verdict": "KEEP",
+      "score": 100.0,
+      "evals": {
+        "total": 100.0,
+        "target": 100.0,
+        "reached": true,
+        "timestamp": "2027-01-02T17:32:09+00:00",
+        "config_hash": "0462da5c79e137a06f4855d7920ef63f4d719176b58b76317625faf1fec375d8",
+        "checks": [
+          {
+            "name": "theme_evaluator",
+            "weight": 100.0,
+            "passed": true,
+            "exit_code": 0,
+            "timed_out": false,
+            "output": "AILED, other family untouched, rc 1); --update in --help; hermetic (fake http_get, temp-dir hub, HF_TOKEN removed, all seams restored)\n  [PASS] troubleshooting-guide: 4 entries (offline install, corrupt config, missing caplift, tampered pack) each Symptom->Cause->Fix->Verify with exact fix command; all documented flags real per --help; quoted error excerpts verbatim in source; hermetic (no network, no writes)\n============================================================\nSCORE: 100 (50/50 checks)\n"
+          }
+        ]
+      },
+      "commit": "9dff72c06e067a2a0d9f4766cd3019256012b8b1",
+      "started_at": "2027-01-02T09:16:50.813672+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      },
+      "reasons": [],
+      "push": "failed: error: src refspec dev does not match any\nerror: failed to push some refs to 'https://github.com/charles-le-ponzi/qwen-templates-installer'"
+    },
+    {
+      "id": 68,
+      "kind": "build",
+      "job": "polish/docs: document and surface the LM Studio engine caveat - the custom prompt template applies on the llama.cpp engine but is ignored on the Splash engine (lmstudio-bug-tracker#2770); add a README troubleshooting entry and a --doctor info note so users whose Effort selector never appears know to check the engine",
+      "scope": [
+        "README.md",
+        "caplift_setup.py"
+      ],
+      "status": "rolled_back",
+      "verdict": "ROLLBACK",
+      "score": 100.0,
+      "evals": {
+        "total": 100.0,
+        "target": 100.0,
+        "reached": true,
+        "timestamp": "2027-01-02T17:32:20+00:00",
+        "config_hash": "0462da5c79e137a06f4855d7920ef63f4d719176b58b76317625faf1fec375d8",
+        "checks": [
+          {
+            "name": "theme_evaluator",
+            "weight": 100.0,
+            "passed": true,
+            "exit_code": 0,
+            "timed_out": false,
+            "output": "AILED, other family untouched, rc 1); --update in --help; hermetic (fake http_get, temp-dir hub, HF_TOKEN removed, all seams restored)\n  [PASS] troubleshooting-guide: 4 entries (offline install, corrupt config, missing caplift, tampered pack) each Symptom->Cause->Fix->Verify with exact fix command; all documented flags real per --help; quoted error excerpts verbatim in source; hermetic (no network, no writes)\n============================================================\nSCORE: 100 (50/50 checks)\n"
+          }
+        ]
+      },
+      "commit": null,
+      "started_at": "2027-01-02T10:00:11.807046+00:00",
+      "verified": [],
+      "not_verified": [],
+      "cold_review": {
+        "verdict": "PASS",
+        "reasons": [],
+        "findings": [],
+        "waived": false,
+        "waiver_reason": ""
+      },
+      "ceremony": {
+        "level": "light",
+        "core_files": [],
+        "reason": "No core machinery files in scope."
+      },
+      "reasons": [
+        "kill ratio 0.00 is below the 0.85 threshold (0 of 2 viable mutants killed)",
+        "2 unexplained survivor(s) remain on the changed lines",
+        "The kill ratio is 0, below the required threshold of 0.85."
+      ],
+      "mutation_survivors": [
+        {
+          "id": "caplift_setup.py:1516:comparison-flip:68515-68517",
+          "location": "caplift_setup.py:1516",
+          "kind": "comparison-flip",
+          "reason": "kill ratio 0.00 is below the 0.85 threshold (0 of 2 viable mutants killed); 2 unexplained survivor(s) remain on the changed lines; The kill ratio is 0, below the required threshold of 0.85."
+        },
+        {
+          "id": "caplift_setup.py:1555:predicate-invert:70602-70616",
+          "location": "caplift_setup.py:1555",
+          "kind": "predicate-invert",
+          "reason": "kill ratio 0.00 is below the 0.85 threshold (0 of 2 viable mutants killed); 2 unexplained survivor(s) remain on the changed lines; The kill ratio is 0, below the required threshold of 0.85."
+        }
+      ]
     }
   ],
-  "runs": {},
+  "runs": {
+    "16424": {
+      "pid": 16424,
+      "heartbeat": "2027-01-02T09:16:50.813679+00:00",
+      "task_id": "round-67",
+      "round": 67
+    },
+    "16736": {
+      "pid": 16736,
+      "heartbeat": "2027-01-02T10:00:11.807053+00:00",
+      "task_id": "round-68",
+      "round": 68
+    }
+  },
   "scout": {
     "last_run": "2027-01-01T15:38:43.398199+00:00",
     "strategies_tried": [
@@ -1133,8 +1253,8 @@
       },
       {
         "strategy": "grow",
-        "round": null,
-        "verdict": null,
+        "round": 67,
+        "verdict": "KEEP",
         "at": "2027-01-01T15:38:43.394861+00:00",
         "jobs": [
           "verify/ci: add a scheduled nightly drift-check workflow - report-only GitHub Action on an off-minute UTC cron plus workflow_dispatch that re-fetches the hub pack manifest and chat_template.jinja for every family, re-runs pytest and .rsidd/evaluate.py, and opens an issue naming the drifted item when the pack or suite stops resolving; never gates a push",
@@ -1271,6 +1391,12 @@
         "verdict": "KEEP",
         "note": "",
         "at": "2027-01-01T15:32:33.931456+00:00"
+      },
+      {
+        "round": 67,
+        "verdict": "KEEP",
+        "note": "",
+        "at": "2027-01-02T17:33:57.361116+00:00"
       }
     ],
     "last_digest_warning": null,
